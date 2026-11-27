@@ -377,7 +377,7 @@ describe('useDocumentUpload pre-upload dedup', () => {
     expect(result.current.dedupReview?.[0].documentId).toBe('id-dup');
   });
 
-  it('uploads when every check failed open and does not show a review step', async () => {
+  it('holds checkFailed in review instead of auto-uploading', async () => {
     const file = new File(['x'], 'ok.pdf', { type: 'application/pdf' });
     checkDocumentDedup.mockResolvedValue(
       checkResult({
@@ -394,12 +394,18 @@ describe('useDocumentUpload pre-upload dedup', () => {
       await result.current.runUpload();
     });
 
-    expect(result.current.dedupReview).toBeNull();
-    expect(result.current.isUploadModalOpen).toBe(false);
+    expect(uploadDocument).not.toHaveBeenCalled();
+    expect(result.current.dedupReview).toHaveLength(1);
+    expect(result.current.dedupReview?.[0].checkFailed).toBe(true);
+    expect(result.current.dedupReview?.[0].documentId).toBe('id-failed-check');
+    expect(cancelDocumentDedup).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await result.current.continueDedupUpload();
+    });
     expect(uploadDocument).toHaveBeenCalledWith(
       file,
       expect.objectContaining({ documentId: 'id-failed-check' })
     );
-    expect(cancelDocumentDedup).not.toHaveBeenCalled();
   });
 });

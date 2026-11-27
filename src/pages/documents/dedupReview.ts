@@ -58,7 +58,10 @@ export function normalizeCheck(
   };
 }
 
-/** Transport failures fail open: upload as today, with no minted id to cancel. */
+/**
+ * Transport failures: no minted id to cancel. Caller must hold these in review
+ * (do not auto-upload) so a still-running AI check cannot race a silent save.
+ */
 export function failedOpenCheck(file: File, groupId: string, uploadContext: UploadBatchContext): DedupReviewItem {
   return normalizeCheck(
     file,

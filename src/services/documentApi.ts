@@ -28,6 +28,8 @@ export type UploadDocumentOptions = {
 };
 
 const UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
+/** Must cover Node + Python OCR dedup (PYTHON_TIMEOUT_MINUTES, default 15). */
+const DEDUP_CHECK_TIMEOUT_MS = 15 * 60 * 1000;
 
 export type DedupAction = 'upload' | 'block' | 'choose';
 
@@ -59,7 +61,7 @@ export async function checkDocumentDedup(file: File, options: UploadDocumentOpti
   const base = documentsBase(groupId);
   return apiClient.post<DedupCheckResult>(`${base}/dedup-check`, fd, {
     headers: { 'Content-Type': 'multipart/form-data', ...groupScopedHeaders(groupId) },
-    timeout: UPLOAD_TIMEOUT_MS,
+    timeout: DEDUP_CHECK_TIMEOUT_MS,
   });
 }
 

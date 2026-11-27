@@ -64,6 +64,7 @@ export function useDocumentUpload(opts: {
   const { alert: appAlert } = useAlert();
   const uploadJobs = useUploadStore((state) => state.jobs);
   const dedupReview = reviewItemsFromJobs(uploadJobs);
+  const dedupChecking = uploadJobs.some((job) => job.status === 'checking');
   const { data: groupHealthList = [] } = useGroupHealth();
 
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -224,7 +225,7 @@ export function useDocumentUpload(opts: {
     setUploadSensitivityLevel,
     uploadGroupChoices,
     uploadSensitivityOptions,
-    dedupChecking: false,
+    dedupChecking,
     dedupReview,
     setDedupChoice,
     continueDedupUpload,

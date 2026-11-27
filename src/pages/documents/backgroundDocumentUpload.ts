@@ -99,7 +99,9 @@ async function checkOne(file: File, ctx: UploadBatchContext) {
   } catch {
     item = failedOpenCheck(file, ctx.groupId, ctx);
   }
-  if (item.action === 'block' || item.action === 'choose') {
+  // Hold for user review on block/choose, and when the AI check failed open.
+  // Auto-uploading on checkFailed raced the still-running Python job and let duplicates through.
+  if (item.action === 'block' || item.action === 'choose' || item.checkFailed) {
     useUploadStore.getState().updateJob(jobId, { status: 'review', reviewItem: item });
     return;
   }

@@ -16,7 +16,7 @@ describe('document dedup API', () => {
     post.mockResolvedValue({ data: { ok: true } });
   });
 
-  it('checks without a client documentId and uses the upload timeout', async () => {
+  it('checks without a client documentId and uses the longer dedup timeout', async () => {
     const file = new File(['pdf'], 'claim.pdf', { type: 'application/pdf' });
     await checkDocumentDedup(file, { userId: 'user-1', groupId: 'g 1', orgId: 'org-1' });
 
@@ -31,7 +31,7 @@ describe('document dedup API', () => {
     expect(fd.get('orgId')).toBe('org-1');
     expect(fd.get('documentId')).toBeNull();
     expect(config).toMatchObject({
-      timeout: 5 * 60 * 1000,
+      timeout: 15 * 60 * 1000,
       headers: expect.objectContaining({ 'X-Group-Id': 'g 1' }),
     });
   });
