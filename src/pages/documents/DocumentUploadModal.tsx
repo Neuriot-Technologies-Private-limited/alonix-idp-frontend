@@ -35,7 +35,7 @@ function copyKey(relation: string | undefined, table: Record<string, string>, fa
 
 function DedupMention({ messageKey, fileName }: { messageKey: string; fileName: string }) {
   const { t } = useTranslation('documents');
-  const rendered = t(messageKey, { fileName: FILE_MARK });
+  const rendered = t(messageKey, { file: FILE_MARK });
   const at = rendered.indexOf(FILE_MARK);
   if (at === -1) {
     return (
