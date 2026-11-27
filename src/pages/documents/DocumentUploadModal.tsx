@@ -175,7 +175,17 @@ export const DocumentUploadModal: React.FC<DocumentUploadModalProps> = ({
                     </p>
                     {item.action === 'upload' ? (
                       <p className="text-[10px] leading-snug text-muted-foreground/70">
-                        {item.checkFailed ? t('upload.dedup.checkFailed') : t('upload.dedup.willUpload')}
+                        {item.checkFailed
+                          ? t(
+                              item.checkError === 'timeout'
+                                ? 'upload.dedup.checkFailedTimeout'
+                                : item.checkError === 'websocket'
+                                  ? 'upload.dedup.checkFailedWebsocket'
+                                  : item.checkError === 'python'
+                                    ? 'upload.dedup.checkFailedPython'
+                                    : 'upload.dedup.checkFailed'
+                            )
+                          : t('upload.dedup.willUpload')}
                       </p>
                     ) : null}
                   </div>

@@ -1,4 +1,9 @@
-import type { DedupAction, DedupCheckResult, DedupMatchedDocument } from '../../services/documentApi';
+import type {
+  DedupAction,
+  DedupCheckError,
+  DedupCheckResult,
+  DedupMatchedDocument,
+} from '../../services/documentApi';
 
 export type UploadBatchContext = {
   userId: string;
@@ -19,6 +24,8 @@ export type DedupReviewItem = {
   matched: DedupMatchedDocument | null;
   alsoRelated: DedupMatchedDocument[];
   checkFailed: boolean;
+  /** When checkFailed — timeout / websocket / python / unavailable. */
+  checkError: DedupCheckError | string | null;
   decision: 'upload' | 'skip' | null;
   /** True after uploadDocument returns. Do not cancel this id. */
   saved: boolean;
@@ -51,6 +58,9 @@ export function normalizeCheck(
     matched: data?.matched ?? null,
     alsoRelated: Array.isArray(data?.alsoRelated) ? data.alsoRelated : [],
     checkFailed: Boolean(data?.checkFailed),
+    checkError: data?.checkFailed
+      ? (data?.checkError ? String(data.checkError) : 'unavailable')
+      : null,
     decision: null,
     saved: false,
     uploadStarted: false,
@@ -71,6 +81,7 @@ export function failedOpenCheck(file: File, groupId: string, uploadContext: Uplo
       documentId: '',
       label: 'NEW',
       checkFailed: true,
+      checkError: 'unavailable',
       unlinked: false,
       hitlTaskId: null,
       matched: null,

@@ -14,7 +14,30 @@
     "cancelButton": "Cancel",
     "uploadButton": "Upload",
     "uploadWithCount": "Upload ({{count}})",
-    "appliesHint": "Applies to every file in this batch."
+    "appliesHint": "Applies to every file in this batch.",
+    "dedup": {
+      "checking": "Waiting for duplicate check…",
+      "reviewSubtitle": "Review possible duplicates before uploading",
+      "continueButton": "Continue",
+      "willUpload": "Will upload",
+      "checkFailed": "Duplicate check unavailable. You can upload anyway or skip.",
+      "checkFailedTimeout": "Duplicate check timed out while waiting for the AI result. You can upload anyway or skip.",
+      "checkFailedWebsocket": "Could not open the live result channel (/ws). The check may still be running on the AI service. You can upload anyway or skip.",
+      "checkFailedPython": "The AI duplicate check failed. You can upload anyway or skip.",
+      "uploadedOn": "Uploaded {{date}}",
+      "uploadChoice": "Upload anyway",
+      "skipChoice": "Skip",
+      "exact": "Exact duplicate of {{file}}",
+      "duplicate": "Duplicate of {{file}}",
+      "version": "Looks like a version of {{file}}",
+      "subset": "Looks like a subset of {{file}}",
+      "related": "Related to {{file}}",
+      "alsoExact": "Also exact: {{file}}",
+      "alsoDuplicate": "Also duplicate: {{file}}",
+      "alsoVersion": "Also version: {{file}}",
+      "alsoSubset": "Also subset: {{file}}",
+      "alsoRelated": "Also related: {{file}}"
+    }
   },
   "documents": {
     "title": "Documents",

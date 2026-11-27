@@ -40,11 +40,16 @@ export type DedupMatchedDocument = {
   relation: string;
 };
 
+/** Why the live check did not return a label (POST "started" alone is not a failure). */
+export type DedupCheckError = 'timeout' | 'websocket' | 'python' | 'unavailable';
+
 export type DedupCheckResult = {
   action: DedupAction;
   documentId: string;
   label: string;
   checkFailed: boolean;
+  /** Present when checkFailed; drives waiting/timeout/ws messaging in the UI. */
+  checkError?: DedupCheckError | string | null;
   unlinked: boolean;
   hitlTaskId: string | null;
   matched: DedupMatchedDocument | null;

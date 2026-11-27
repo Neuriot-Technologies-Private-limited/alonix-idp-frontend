@@ -274,7 +274,7 @@ Workflow: [`.github/workflows/deploy-aws.yml`](./.github/workflows/deploy-aws.ym
 | **build** | App + Help Center → `dist/` (artifact `1glance-dist`) |
 | **deploy** | rsync `dist/` to the EC2 instance, reload nginx if present |
 
-Same-origin: CI does **not** set `VITE_API_BASE_URL`. nginx proxies `/api` and `/socket.io` to the API container on `127.0.0.1:5005`.
+Same-origin: CI does **not** set `VITE_API_BASE_URL`. nginx proxies `/api` and `/socket.io` to the Node API on `127.0.0.1:5005`, and `/ws/` to the AI FastAPI service on `127.0.0.1:8009` (dedup/job WebSockets — required for `101 Switching Protocols`; without it `/ws/jobs/*` falls through to the SPA HTML).
 
 ### GitHub Environments
 

@@ -70,13 +70,17 @@ const JobRow: React.FC<JobRowProps> = ({ job, onDismiss }) => {
         <p className="text-[9px] font-black uppercase tracking-wider mt-0.5 text-muted-foreground/50 tabular-nums">
           {displaySize}
           {job.status === 'checking' && (
-            <span className="ml-1.5 text-primary/70">· checking…</span>
+            <span className="ml-1.5 text-primary/70">· waiting for duplicate check…</span>
           )}
           {job.status === 'uploading' && (
             <span className="ml-1.5 text-primary/70">· uploading…</span>
           )}
           {job.status === 'review' && (
-            <span className="ml-1.5 text-amber-600/80">· duplicate found</span>
+            <span className="ml-1.5 text-amber-600/80">
+              {job.reviewItem?.checkFailed
+                ? '· check unavailable — choose upload or skip'
+                : '· duplicate found'}
+            </span>
           )}
           {job.status === 'done' && (
             <span className="ml-1.5 text-emerald-500/80">· uploaded</span>

@@ -27,6 +27,7 @@ function reviewItem(overrides: Partial<DedupReviewItem> = {}): DedupReviewItem {
     matched: null,
     alsoRelated: [],
     checkFailed: false,
+    checkError: null,
     decision: null,
     saved: false,
     uploadStarted: false,
@@ -109,6 +110,7 @@ describe('DocumentUploadModal dedup review', () => {
         reviewItem({
           action: 'upload',
           checkFailed: true,
+          checkError: 'websocket',
           documentId: 'id-down',
           file: new File(['n'], 'unchecked.pdf', { type: 'application/pdf' }),
         }),
@@ -135,7 +137,7 @@ describe('DocumentUploadModal dedup review', () => {
     });
 
     expect(screen.getByText('upload.dedup.willUpload')).toBeInTheDocument();
-    expect(screen.getByText('upload.dedup.checkFailed')).toBeInTheDocument();
+    expect(screen.getByText('upload.dedup.checkFailedWebsocket')).toBeInTheDocument();
     expect(screen.getByText(/upload\.dedup\.version/)).toBeInTheDocument();
     expect(screen.getByText('policy.pdf')).toBeInTheDocument();
     expect(screen.getByText(/upload\.dedup\.alsoVersion/)).toBeInTheDocument();
