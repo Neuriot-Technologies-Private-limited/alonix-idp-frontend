@@ -208,7 +208,7 @@ const EmailMailroomView: React.FC<EmailMailroomViewProps> = ({
     const safetyStop = window.setTimeout(() => {
       setIsPollingIngest(false);
       void refreshDocumentsAfterConnectorIngest(queryClient, orgId, undefined, activeGroupId, {
-        failedFileNames: listPendingConnectorFileNames(queryClient, orgId),
+        failedFileNames: listPendingConnectorFileNames(queryClient, orgId, activeGroupId),
         errorMessage: 'Connector ingest timed out',
       });
     }, 90_000);
@@ -410,7 +410,12 @@ const EmailMailroomView: React.FC<EmailMailroomViewProps> = ({
         selectedArchivePaths,
         ingestAllIngestable: ingestAll,
       });
-      const fileNames = resolveSelectedIngestFileNames(emailDetail, selection);
+      const fileNames = resolveSelectedIngestFileNames(emailDetail, {
+        attachmentIds: selection.attachmentIds,
+        archivePaths: selection.archivePaths,
+        ingestAllIngestable: selection.ingestAllIngestable,
+        includeBody: selection.includeBody,
+      });
       optimisticAppendConnectorDocuments(
         queryClient,
         fileNames.map((fileName) => ({

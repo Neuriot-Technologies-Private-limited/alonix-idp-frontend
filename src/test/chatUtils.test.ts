@@ -37,6 +37,17 @@ describe('chatSources', () => {
       `Email · From: billing@example.com · Subject: December invoice · ${expectedDate} · Body`
     );
   });
+
+  it('normalizeSource prefers file_name for email attachment labels', () => {
+    const source = normalizeSource({
+      source_type: 'EMAIL',
+      email_part: 'attachment',
+      document: 'mail/9f86d081884c7d659a2feaa0c55ad015_original-path.pdf',
+      file_name: 'real-attachment-name.pdf',
+    });
+
+    expect(source.title).toBe('Email · Attachment: real-attachment-name.pdf');
+  });
 });
 
 describe('mapChatMessages', () => {

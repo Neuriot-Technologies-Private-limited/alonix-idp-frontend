@@ -1,4 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
+import {
+  EMAIL_BODY_SELECTION_ID,
+} from '../services/connectorBrowserApi';
 import type { EmailAttachmentPreview, EmailDetail } from '../services/connectorBrowserApi';
 import { mergePipeline, normalizePipelineDocument } from '../services/adminService';
 import {
@@ -42,6 +45,7 @@ export function resolveSelectedIngestFileNames(
     ingestAllIngestable?: boolean;
     attachmentIds?: string[];
     archivePaths?: string[];
+    includeBody?: boolean;
   }
 ): string[] {
   if (!emailDetail) return [];
@@ -49,6 +53,14 @@ export function resolveSelectedIngestFileNames(
   const archivePathSet = new Set((options.archivePaths || []).map(String));
   const ingestAll = Boolean(options.ingestAllIngestable);
   const names: string[] = [];
+  const includeBody = Boolean(options.includeBody);
+
+  if (includeBody) {
+    const bodyItem = emailDetail.ingestion.items.find(
+      (item) => item.sourceKey === EMAIL_BODY_SELECTION_ID
+    );
+    names.push(bodyItem?.fileName || 'Email body');
+  }
 
   emailDetail.attachments.forEach((att: EmailAttachmentPreview, index) => {
     const attId = att.id || `att-${index}`;
@@ -102,7 +114,7 @@ export function optimisticAppendConnectorDocuments(
     })
   );
 
-  const key = pipelineDocumentsQueryKey(orgId, 'all');
+  const key = pipelineDocumentsQueryKey(orgId, 'all', groupId);
   const prev = queryClient.getQueryData<Record<string, unknown>[]>(key) ?? [];
   queryClient.setQueryData(key, () => {
     const withoutDupes = prev.filter(
@@ -118,9 +130,10 @@ export function optimisticAppendConnectorDocuments(
 export function clearOptimisticConnectorDocuments(
   queryClient: QueryClient,
   orgId?: string | null,
-  fileNames?: string[]
+  fileNames?: string[],
+  groupId?: string | null
 ) {
-  const key = pipelineDocumentsQueryKey(orgId, 'all');
+  const key = pipelineDocumentsQueryKey(orgId, 'all', groupId);
   const prev = queryClient.getQueryData<Record<string, unknown>[]>(key);
   if (!prev?.length) return;
   const nameSet = fileNames?.length ? new Set(fileNames.map(String)) : null;
@@ -141,7 +154,7 @@ export function failOptimisticConnectorDocuments(
   if (!fileNames.length) return;
   const nameSet = new Set(fileNames.map(String));
   const now = new Date().toISOString();
-  const key = pipelineDocumentsQueryKey(orgId, 'all');
+  const key = pipelineDocumentsQueryKey(orgId, 'all', groupId);
   const prev = queryClient.getQueryData<Record<string, unknown>[]>(key) ?? [];
   let changed = false;
   const next = prev.map((d) => {
@@ -176,11 +189,12 @@ export function replaceOptimisticConnectorDocuments(
   clearOptimisticConnectorDocuments(
     queryClient,
     orgId,
-    created.map((row) => row.fileName)
+    created.map((row) => row.fileName),
+    groupId
   );
 
   const now = new Date().toISOString();
-  const key = pipelineDocumentsQueryKey(orgId, 'all');
+  const key = pipelineDocumentsQueryKey(orgId, 'all', groupId);
   const prev = queryClient.getQueryData<Record<string, unknown>[]>(key) ?? [];
   const existingIds = new Set(prev.map((d) => String(d.id)));
   const newRows = created
@@ -217,7 +231,7 @@ export function ensureConnectorDocumentsInCache(
   groupId?: string | null
 ) {
   if (!created.length) return;
-  const key = pipelineDocumentsQueryKey(orgId, 'all');
+  const key = pipelineDocumentsQueryKey(orgId, 'all', groupId);
   const prev = queryClient.getQueryData<Record<string, unknown>[]>(key) ?? [];
   const existingIds = new Set(prev.map((d) => String(d.id)));
   const missing = created.filter((row) => !existingIds.has(row.documentId));
@@ -231,9 +245,10 @@ export function hasConnectorPendingDocuments(docs: Record<string, unknown>[] | u
 
 export function listPendingConnectorFileNames(
   queryClient: QueryClient,
-  orgId?: string | null
+  orgId?: string | null,
+  groupId?: string | null
 ): string[] {
-  const key = pipelineDocumentsQueryKey(orgId, 'all');
+  const key = pipelineDocumentsQueryKey(orgId, 'all', groupId);
   const prev = queryClient.getQueryData<Record<string, unknown>[]>(key) ?? [];
   return prev
     .filter((d) => isConnectorPendingDocumentId(d.id))

@@ -47,13 +47,19 @@ export function normalizeSource(src: unknown): NormSource {
   if (typeof s.document === 'string') {
     const fileNameWithUUID = s.document.split('/').pop() || s.document;
     const fileName = fileNameWithUUID.replace(/^[a-f0-9]{32}_/, '');
+    const preferredLabelRaw =
+      (typeof s.file_name === 'string' && s.file_name) ||
+      (typeof s.title === 'string' && s.title) ||
+      fileNameWithUUID;
+    const preferredFileName =
+      preferredLabelRaw.split('/').pop()?.replace(/^[a-f0-9]{32}_/, '') || fileName;
     const pageNum = s.page ?? s.page_number;
     const ext = fileName.split('.').pop()?.toLowerCase() || '';
     let mimeType = 'application/pdf';
     if (ext === 'png') mimeType = 'image/png';
     else if (ext === 'jpg' || ext === 'jpeg') mimeType = 'image/jpeg';
     else if (ext === 'gif') mimeType = 'image/gif';
-    const title = emailSourceTitle(s, fileName) || fileName;
+    const title = emailSourceTitle(s, preferredFileName) || preferredFileName;
     const pathKey =
       (typeof s.file_path === 'string' && s.file_path) ||
       (typeof s.file_key === 'string' && s.file_key) ||

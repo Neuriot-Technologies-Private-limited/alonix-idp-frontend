@@ -57,6 +57,31 @@ describe('connectorIngestOptimistic', () => {
     expect(names).toEqual(['invoice.pdf']);
   });
 
+  it('includes a body-only optimistic filename when requested', () => {
+    const emailDetail = {
+      attachments: [],
+      ingestion: {
+        items: [
+          {
+            sourceKey: 'body',
+            fileName: 'message-body.txt',
+            status: 'not_ingested',
+            documentId: null,
+            ingestionStatus: null,
+          },
+        ],
+        ingestedCount: 0,
+        failedCount: 0,
+      },
+    } as EmailDetail;
+
+    const names = resolveSelectedIngestFileNames(emailDetail, {
+      includeBody: true,
+    });
+
+    expect(names).toEqual(['message-body.txt']);
+  });
+
   it('marks optimistic connector rows as failed instead of removing them', () => {
     const queryClient = new QueryClient();
     const orgId = 'org-1';
@@ -76,7 +101,7 @@ describe('connectorIngestOptimistic', () => {
     );
 
     const rows = queryClient.getQueryData<Record<string, unknown>[]>(
-      pipelineDocumentsQueryKey(orgId, 'all')
+      pipelineDocumentsQueryKey(orgId, 'all', 'group-1')
     );
     expect(rows).toHaveLength(1);
     expect(isConnectorPendingDocumentId(rows?.[0]?.id)).toBe(true);
