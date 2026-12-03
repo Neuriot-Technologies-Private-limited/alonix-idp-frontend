@@ -222,7 +222,7 @@ export function useDocumentPipeline(
     if (!socket) return;
 
     const onJobUpdate = (payload: JobUpdatePayload) => {
-      applyJobUpdateToPipelineCache(queryClient, payload, orgId);
+      applyJobUpdateToPipelineCache(queryClient, payload, orgId, gid || null);
     };
 
     const onConnectorIngest = (payload: ConnectorIngestSocketPayload) => {

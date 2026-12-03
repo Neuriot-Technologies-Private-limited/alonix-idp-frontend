@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Mail, Plus, Loader2, CheckCircle2, Clock,
-  AlertCircle, Eye, EyeOff, History, Zap, Trash2, KeyRound,
+  AlertCircle, Eye, EyeOff, History, Zap, Trash2, KeyRound, Link2,
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   addMailbox,
   deleteMailbox,
+  getGmailOAuthStartUrl,
+  getOutlookOAuthStartUrl,
   listMailboxesForGroup,
   listOrgConnectors,
   updateMailboxPassword,
@@ -15,6 +17,11 @@ import {
 import type { Mailbox } from '../../services/connectorBrowserApi';
 import { cn } from '../../utils/cn';
 import { useAlert } from '../alert';
+import {
+  isGmailEmailConnector,
+  isOauthMailbox,
+  isOutlookEmailConnector,
+} from '../../utils/emailConnectorProvider';
 
 type ConnectorListItem = Pick<OrgConnector, '_id' | 'name' | 'type' | 'config' | 'status'>;
 
@@ -64,6 +71,22 @@ export const GroupEmailMailboxPanel: React.FC<GroupEmailMailboxPanelProps> = ({
   });
 
   const groupMailbox = groupMailboxes[0] ?? null;
+  const selectedConnector = useMemo(
+    () => emailConnectors.find((c) => c._id === selectedConnectorId) || null,
+    [emailConnectors, selectedConnectorId]
+  );
+  const selectedIsOutlook = isOutlookEmailConnector(selectedConnector);
+  const selectedIsGmail = isGmailEmailConnector(selectedConnector);
+  const selectedIsProviderOAuth = selectedIsOutlook || selectedIsGmail;
+  const mailboxConnector = useMemo(() => {
+    if (!groupMailbox) return null;
+    const cid = String(groupMailbox.connectorId || '');
+    return emailConnectors.find((c) => String(c._id) === cid) || null;
+  }, [groupMailbox, emailConnectors]);
+  const mailboxIsOutlookOauth =
+    isOauthMailbox(groupMailbox) && isOutlookEmailConnector(mailboxConnector);
+  const mailboxIsGmailOauth =
+    isOauthMailbox(groupMailbox) && isGmailEmailConnector(mailboxConnector);
 
   // ── Add mailbox mutation ─────────────────────────────────────────────────
   const addMutation = useMutation({
@@ -180,6 +203,27 @@ export const GroupEmailMailboxPanel: React.FC<GroupEmailMailboxPanelProps> = ({
       void appAlert({ variant: 'warning', title: 'Select a connector', description: 'Choose an email connector first.' });
       return;
     }
+    if (selectedIsOutlook) {
+      const url = getOutlookOAuthStartUrl({
+        connectorId: selectedConnectorId,
+        groupId,
+        ingestHistoric: ingestionMode === 'historic',
+        orgId,
+      });
+      window.location.assign(url);
+      return;
+    }
+    if (selectedIsGmail) {
+      const url = getGmailOAuthStartUrl({
+        connectorId: selectedConnectorId,
+        groupId,
+        ingestHistoric: ingestionMode === 'historic',
+        orgId,
+      });
+      window.location.assign(url);
+      return;
+    }
+    if (!emailAddress.trim() || !password.trim()) return;
     addMutation.mutate();
   };
 
@@ -271,6 +315,45 @@ export const GroupEmailMailboxPanel: React.FC<GroupEmailMailboxPanelProps> = ({
               </div>
               {canManage && (
                 <div className="flex flex-col gap-1.5 shrink-0">
+                  {mailboxIsOutlookOauth ? (
+                    <button
+                      type="button"
+                      id="reconnect-outlook-mailbox-btn"
+                      onClick={() => {
+                        const url = getOutlookOAuthStartUrl({
+                          connectorId: String(groupMailbox.connectorId),
+                          groupId,
+                          orgId,
+                        });
+                        window.location.assign(url);
+                      }}
+                      disabled={deleteMutation.isPending}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-400/30 text-sky-400 text-[9px] font-black uppercase tracking-wider hover:bg-sky-400/10 transition-colors disabled:opacity-50"
+                      title="Reconnect with Microsoft"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      Reconnect Microsoft
+                    </button>
+                  ) : mailboxIsGmailOauth ? (
+                    <button
+                      type="button"
+                      id="reconnect-gmail-mailbox-btn"
+                      onClick={() => {
+                        const url = getGmailOAuthStartUrl({
+                          connectorId: String(groupMailbox.connectorId),
+                          groupId,
+                          orgId,
+                        });
+                        window.location.assign(url);
+                      }}
+                      disabled={deleteMutation.isPending}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-400/30 text-sky-400 text-[9px] font-black uppercase tracking-wider hover:bg-sky-400/10 transition-colors disabled:opacity-50"
+                      title="Reconnect with Google"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      Reconnect Google
+                    </button>
+                  ) : (
                   <button
                     type="button"
                     id="rotate-mailbox-password-btn"
@@ -286,6 +369,7 @@ export const GroupEmailMailboxPanel: React.FC<GroupEmailMailboxPanelProps> = ({
                     <KeyRound className="w-3.5 h-3.5" />
                     {showRotateForm ? 'Cancel' : 'Update password'}
                   </button>
+                  )}
                   <button
                     type="button"
                     id="disconnect-group-mailbox-btn"
@@ -305,7 +389,7 @@ export const GroupEmailMailboxPanel: React.FC<GroupEmailMailboxPanelProps> = ({
               )}
             </div>
 
-            {canManage && showRotateForm && (
+            {canManage && showRotateForm && !mailboxIsOutlookOauth && !mailboxIsGmailOauth && (
               <form
                 onSubmit={handleRotatePassword}
                 className="p-4 rounded-xl border border-sky-400/20 bg-surface-highest/5 space-y-3"
@@ -412,7 +496,11 @@ export const GroupEmailMailboxPanel: React.FC<GroupEmailMailboxPanelProps> = ({
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-bold truncate">{c.name}</p>
                         <p className="text-[9px] text-muted-foreground font-mono truncate">
-                          {c.config?.imapHost as string || '—'}
+                          {isOutlookEmailConnector(c)
+                            ? 'Sign in with Microsoft'
+                            : isGmailEmailConnector(c)
+                              ? 'Sign in with Google'
+                              : (c.config?.imapHost as string) || '—'}
                         </p>
                       </div>
                       {selectedConnectorId === c._id && (
@@ -424,6 +512,8 @@ export const GroupEmailMailboxPanel: React.FC<GroupEmailMailboxPanelProps> = ({
               )}
             </div>
 
+            {!selectedIsProviderOAuth && (
+              <>
             {/* Email address */}
             <div>
               <label htmlFor="mailbox-email" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/60 mb-1 block">
@@ -465,6 +555,20 @@ export const GroupEmailMailboxPanel: React.FC<GroupEmailMailboxPanelProps> = ({
                 </button>
               </div>
             </div>
+              </>
+            )}
+
+            {selectedIsOutlook && (
+              <div className="rounded-xl border border-sky-400/20 bg-sky-400/8 p-3 text-xs text-muted-foreground">
+                Choose what to sync, then continue with Microsoft. No email password needed.
+              </div>
+            )}
+
+            {selectedIsGmail && (
+              <div className="rounded-xl border border-sky-400/20 bg-sky-400/8 p-3 text-xs text-muted-foreground">
+                Choose what to sync, then continue with Google. No email password needed.
+              </div>
+            )}
 
             {/* Ingestion scope */}
             <div>
@@ -534,7 +638,11 @@ export const GroupEmailMailboxPanel: React.FC<GroupEmailMailboxPanelProps> = ({
             <div className="flex items-start gap-2 rounded-lg bg-sky-400/8 border border-sky-400/15 p-2.5 text-[10px] text-muted-foreground">
               <CheckCircle2 className="h-3.5 w-3.5 text-sky-400 shrink-0 mt-0.5" />
               <span>
-                Credentials are encrypted at rest. Use an app-specific password, not your account password.
+                {selectedIsOutlook
+                  ? 'Your Microsoft connection is stored securely. You can reconnect anytime if access expires.'
+                  : selectedIsGmail
+                    ? 'Your Google connection is stored securely. You can reconnect anytime if access expires.'
+                    : 'Your mailbox details are stored securely.'}
               </span>
             </div>
 
@@ -555,11 +663,19 @@ export const GroupEmailMailboxPanel: React.FC<GroupEmailMailboxPanelProps> = ({
               <button
                 id="save-mailbox-btn"
                 type="submit"
-                disabled={addMutation.isPending || !selectedConnectorId || !emailAddress || !password}
+                disabled={
+                  addMutation.isPending ||
+                  !selectedConnectorId ||
+                  (!selectedIsProviderOAuth && (!emailAddress || !password))
+                }
                 className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-sky-400/90 text-white text-xs font-black uppercase tracking-wider hover:bg-sky-400 disabled:opacity-50 transition-all"
               >
                 {addMutation.isPending ? (
                   <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Connecting…</>
+                ) : selectedIsOutlook ? (
+                  <><Link2 className="w-3.5 h-3.5" /> Sign in with Microsoft</>
+                ) : selectedIsGmail ? (
+                  <><Link2 className="w-3.5 h-3.5" /> Sign in with Google</>
                 ) : (
                   <><Mail className="w-3.5 h-3.5" /> Connect Mailbox</>
                 )}

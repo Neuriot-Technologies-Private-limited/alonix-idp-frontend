@@ -32,11 +32,12 @@ Reduce manual work, shorten ingestion lag, and keep the document vault synchroni
 
 ### 2. Configure Email connector
 
-1. Choose **Email**.
-2. Note the dedicated inbox address {{brandName}} provides (or configure forwarding rules).
-3. Set filters: allowed senders, subject patterns, attachment types.
-4. Save and send a test email with a sample attachment.
-5. Confirm the document appears in **Documents** after pipeline processing.
+1. Choose **Email** and pick a provider:
+   - **Gmail** — Google OAuth (no app password; group admins click **Sign in with Google**).
+   - **Outlook** — Microsoft Graph OAuth (no IMAP password; group admins click **Sign in with Microsoft**).
+2. Save the org-level connector template.
+3. In the target workspace, connect a mailbox with **Sign in with Google** or **Sign in with Microsoft**.
+4. Browse the inbox from **Documents → Connectors**, ingest an attachment, and confirm it appears in the vault.
 
 ### 3. Configure SFTP connector
 

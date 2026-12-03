@@ -11,9 +11,12 @@ import {
   createOrgConnector,
   deleteOrgConnector,
   fetchConnectorDeletionImpact,
+  fetchGmailOAuthConfig,
+  fetchOutlookOAuthConfig,
   fetchSharepointOAuthConfig,
   getSharepointOAuthStartUrl,
   listOrgConnectors,
+  testOrgConnector,
   updateConnector,
   type OrgConnector,
   type UpdateOrgConnectorPayload,
@@ -26,6 +29,11 @@ import { quotaErrorMessage } from '../../utils/billingQuota';
 import { billingSubscriptionQueryKey, useOrgQuota } from '../../hooks/useOrgQuota';
 import { useAlert } from '../alert';
 import { cn } from '../../utils/cn';
+import {
+  buildEmailConnectorConfig,
+  isGmailEmailConnector,
+  isOutlookEmailConnector,
+} from '../../utils/emailConnectorProvider';
 import type { AxiosError } from 'axios';
 
 type Connector = OrgConnector;
@@ -40,8 +48,16 @@ type EmailProvider = 'gmail' | 'outlook' | 'custom';
 const EMAIL_PROVIDER_PRESETS: Record<EmailProvider, { label: string; imapHost: string; imapPort: number }> = {
   gmail:   { label: 'Gmail',   imapHost: 'imap.gmail.com',           imapPort: 993 },
   outlook: { label: 'Outlook', imapHost: 'outlook.office365.com',    imapPort: 993 },
+  // Kept for existing connectors / later re-enable — hidden from create UI for now.
   custom:  { label: 'Custom',  imapHost: '',                          imapPort: 993 },
 };
+
+/** Provider buttons shown in the create/edit EMAIL form (Custom hidden for now). */
+const EMAIL_PROVIDERS_IN_UI: EmailProvider[] = [
+  'gmail',
+  'outlook',
+  // 'custom',
+];
 
 export const ConnectorsPanel: React.FC = () => {
   const context = useAuthStore((s) => s.context);
@@ -64,6 +80,7 @@ export const ConnectorsPanel: React.FC = () => {
   const [newType, setNewType] = useState<ConnectorType>('EMAIL');
   const [emailProvider, setEmailProvider] = useState<EmailProvider>('gmail');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [testingId, setTestingId] = useState<string | null>(null);
   const [sftpAuthType, setSftpAuthType] = useState<'password' | 'privateKey'>('password');
   const [sftpIngestionMode, setSftpIngestionMode] = useState<SftpIngestionMode>('new-only');
   const [sharepointIngestionMode, setSharepointIngestionMode] = useState<SharepointIngestionMode>('new-only');
@@ -104,6 +121,71 @@ export const ConnectorsPanel: React.FC = () => {
       setSearchParams(searchParams, { replace: true });
     }
   }, [searchParams, setSearchParams, appAlert]);
+
+  useEffect(() => {
+    const oauthResult = searchParams.get('outlook_oauth');
+    const message = searchParams.get('message');
+    if (!oauthResult) return;
+    if (oauthResult === 'success') {
+      void queryClient.invalidateQueries({ queryKey: ['connectors', orgId] });
+      void queryClient.invalidateQueries({ queryKey: ['all-mailboxes', orgId] });
+      void queryClient.invalidateQueries({ queryKey: ['group-mailbox'] });
+      void appAlert({
+        variant: 'success',
+        title: 'Outlook mailbox connected',
+        description: 'Microsoft authorization succeeded. Attachments will sync for that workspace.',
+      });
+    } else if (oauthResult === 'error') {
+      void appAlert({
+        variant: 'danger',
+        title: 'Outlook connection failed',
+        description: message || 'Microsoft sign-in was cancelled or failed. Please try again.',
+      });
+    }
+    searchParams.delete('outlook_oauth');
+    searchParams.delete('message');
+    searchParams.delete('mailboxId');
+    searchParams.delete('groupId');
+    setSearchParams(searchParams, { replace: true });
+  }, [searchParams, setSearchParams, appAlert, queryClient, orgId]);
+
+  useEffect(() => {
+    const oauthResult = searchParams.get('gmail_oauth');
+    const message = searchParams.get('message');
+    if (!oauthResult) return;
+    if (oauthResult === 'success') {
+      void queryClient.invalidateQueries({ queryKey: ['connectors', orgId] });
+      void queryClient.invalidateQueries({ queryKey: ['all-mailboxes', orgId] });
+      void queryClient.invalidateQueries({ queryKey: ['group-mailbox'] });
+      void appAlert({
+        variant: 'success',
+        title: 'Gmail mailbox connected',
+        description: 'Google authorization succeeded. Attachments will sync for that workspace.',
+      });
+    } else if (oauthResult === 'error') {
+      void appAlert({
+        variant: 'danger',
+        title: 'Gmail connection failed',
+        description: message || 'Google sign-in was cancelled or failed. Please try again.',
+      });
+    }
+    searchParams.delete('gmail_oauth');
+    searchParams.delete('message');
+    searchParams.delete('mailboxId');
+    searchParams.delete('groupId');
+    setSearchParams(searchParams, { replace: true });
+  }, [searchParams, setSearchParams, appAlert, queryClient, orgId]);
+
+  const { data: outlookOAuthConfig } = useQuery({
+    queryKey: ['outlook-oauth-config', orgId],
+    queryFn: () => fetchOutlookOAuthConfig(orgId || undefined),
+    enabled: !!orgId,
+  });
+  const { data: gmailOAuthConfig } = useQuery({
+    queryKey: ['gmail-oauth-config', orgId],
+    queryFn: () => fetchGmailOAuthConfig(orgId || undefined),
+    enabled: !!orgId,
+  });
   const { data: connectors = [], isLoading } = useQuery<Connector[]>({
     queryKey: ['connectors', orgId],
     queryFn: () => listOrgConnectors(orgId || undefined),
@@ -322,10 +404,11 @@ export const ConnectorsPanel: React.FC = () => {
 
       if (editingConnector.type === 'EMAIL') {
         const preset = EMAIL_PROVIDER_PRESETS[emailProvider];
-        updates.imapHost = String(formData.get('imapHost') || preset.imapHost).trim();
-        const imapPortRaw = String(formData.get('imapPort') || String(preset.imapPort)).trim();
-        if (imapPortRaw) updates.imapPort = parseInt(imapPortRaw, 10);
-        updates.provider = emailProvider;
+        const emailConfig = buildEmailConnectorConfig(emailProvider, {
+          imapHost: String(formData.get('imapHost') || preset.imapHost),
+          imapPort: String(formData.get('imapPort') || String(preset.imapPort)),
+        });
+        Object.assign(updates, emailConfig);
       } else if (editingConnector.type === 'SHAREPOINT') {
         updates.siteUrl = String(formData.get('siteUrl') || '').trim();
         updates.libraryName = String(formData.get('libraryName') || '').trim();
@@ -355,13 +438,10 @@ export const ConnectorsPanel: React.FC = () => {
 
     if (newType === 'EMAIL') {
       const preset = EMAIL_PROVIDER_PRESETS[emailProvider];
-      const imapHost = String(formData.get('imapHost') || preset.imapHost).trim();
-      const imapPortRaw = String(formData.get('imapPort') || String(preset.imapPort)).trim();
-      config = {
-        provider: emailProvider,
-        imapHost,
-        ...(imapPortRaw ? { imapPort: parseInt(imapPortRaw, 10) } : {}),
-      };
+      config = buildEmailConnectorConfig(emailProvider, {
+        imapHost: String(formData.get('imapHost') || preset.imapHost),
+        imapPort: String(formData.get('imapPort') || String(preset.imapPort)),
+      });
     } else if (newType === 'SHAREPOINT') {
       config = {
         tenantId: formData.get('tenantId'), clientId: formData.get('clientId'),
@@ -550,6 +630,55 @@ export const ConnectorsPanel: React.FC = () => {
                   )}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
+                  {(c.type === 'EMAIL' || c.type === 'SFTP') && (
+                    <button
+                      id={`test-connector-${c._id}`}
+                      type="button"
+                      disabled={testingId === c._id}
+                      onClick={async () => {
+                        setTestingId(c._id);
+                        try {
+                          const result = await testOrgConnector(c._id, {}, orgId || undefined);
+                          void appAlert({
+                            variant: 'success',
+                            title: 'Connection OK',
+                            description:
+                              result.message ||
+                              (isOutlookEmailConnector(c)
+                                ? `Connected as ${result.emailAddress || 'your Outlook mailbox'}`
+                                : isGmailEmailConnector(c)
+                                  ? `Connected as ${result.emailAddress || 'your Gmail mailbox'}`
+                                  : 'Connector test succeeded'),
+                          });
+                        } catch (err: unknown) {
+                          const ax = err as AxiosError<{ error?: string; message?: string }>;
+                          void appAlert({
+                            variant: 'danger',
+                            title: 'Connection failed',
+                            description:
+                              ax.response?.data?.error ||
+                              ax.response?.data?.message ||
+                              ax.message ||
+                              (isOutlookEmailConnector(c)
+                                ? 'Sign in with Microsoft again for this workspace, then try again.'
+                                : isGmailEmailConnector(c)
+                                  ? 'Sign in with Google again for this workspace, then try again.'
+                                  : 'Check your details and try again.'),
+                          });
+                        } finally {
+                          setTestingId(null);
+                        }
+                      }}
+                      title="Test connection"
+                      className="opacity-0 group-hover:opacity-100 transition-opacity p-2 rounded-lg hover:bg-primary/10 text-muted-foreground hover:text-primary disabled:opacity-30"
+                    >
+                      {testingId === c._id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4" />
+                      )}
+                    </button>
+                  )}
                   <button
                     id={`edit-connector-${c._id}`}
                     onClick={() => openEditModal(c)}
@@ -660,11 +789,17 @@ export const ConnectorsPanel: React.FC = () => {
                 <div className="space-y-3 p-4 rounded-xl bg-info/10 border border-info/20">
                   <div className="flex items-center gap-2 mb-1">
                     <Mail className="h-4 w-4 text-info" />
-                    <span className="text-xs font-bold text-info">IMAP SERVER TEMPLATE</span>
+                    <span className="text-xs font-bold text-info">
+                      {emailProvider === 'outlook'
+                        ? 'OUTLOOK / MICROSOFT 365 TEMPLATE'
+                        : emailProvider === 'gmail'
+                          ? 'GMAIL TEMPLATE'
+                          : 'IMAP SERVER TEMPLATE'}
+                    </span>
                   </div>
 
                   <p className="text-[10px] text-muted-foreground leading-relaxed">
-                    This creates a shared connector template. Group admins attach their own mailbox credentials after creation.
+                    This creates a shared connector template. Group admins attach their own mailbox after creation.
                   </p>
 
                   {/* Provider preset */}
@@ -673,7 +808,7 @@ export const ConnectorsPanel: React.FC = () => {
                       Provider
                     </label>
                     <div className="flex gap-2">
-                      {(Object.keys(EMAIL_PROVIDER_PRESETS) as EmailProvider[]).map((p) => (
+                      {EMAIL_PROVIDERS_IN_UI.map((p) => (
                         <button
                           key={p}
                           type="button"
@@ -692,59 +827,81 @@ export const ConnectorsPanel: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* IMAP host (required) */}
-                  <div>
-                    <label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1 block">
-                      IMAP Host <span className="normal-case font-normal">(required)</span>
-                    </label>
-                    <input
-                      required
-                      id="connector-imap-host"
-                      name="imapHost"
-                      type="text"
-                      key={emailProvider}
-                      defaultValue={
-                        editingConnector?.type === 'EMAIL'
-                          ? String(editingConnector.config?.imapHost || EMAIL_PROVIDER_PRESETS[emailProvider].imapHost)
-                          : EMAIL_PROVIDER_PRESETS[emailProvider].imapHost
-                      }
-                      placeholder="e.g. imap.gmail.com"
-                      className="w-full rounded-lg border border-border/20 bg-background px-3 py-2 text-sm font-mono"
-                    />
-                  </div>
-
-                  {/* IMAP port */}
-                  <div>
-                    <label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1 block">
-                      IMAP Port
-                    </label>
-                    <div className="relative">
-                      <input
-                        id="connector-imap-port"
-                        name="imapPort"
-                        type="number"
-                        min={1}
-                        max={65535}
-                        key={`port-${emailProvider}`}
-                        defaultValue={
-                          editingConnector?.type === 'EMAIL'
-                            ? String(editingConnector.config?.imapPort || EMAIL_PROVIDER_PRESETS[emailProvider].imapPort)
-                            : EMAIL_PROVIDER_PRESETS[emailProvider].imapPort
-                        }
-                        placeholder="993"
-                        className="w-full rounded-lg border border-border/20 bg-background px-3 py-2 text-sm pr-10"
-                      />
-                      <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/40 pointer-events-none" />
+                  {emailProvider === 'outlook' ? (
+                    <div className="flex items-start gap-2 rounded-lg bg-info/10 border border-info/20 p-2.5 text-[10px] text-muted-foreground">
+                      <Link2 className="h-3.5 w-3.5 text-info shrink-0 mt-0.5" />
+                      <span>
+                        {outlookOAuthConfig?.enabled === false
+                          ? 'Outlook sign-in is not available yet. Ask your Alonix admin to finish Microsoft setup, then try again.'
+                          : 'Workspace admins connect a mailbox with Sign in with Microsoft — no password needed.'}
+                      </span>
                     </div>
-                  </div>
+                  ) : emailProvider === 'gmail' ? (
+                    <div className="flex items-start gap-2 rounded-lg bg-info/10 border border-info/20 p-2.5 text-[10px] text-muted-foreground">
+                      <Link2 className="h-3.5 w-3.5 text-info shrink-0 mt-0.5" />
+                      <span>
+                        {gmailOAuthConfig?.enabled === false
+                          ? 'Gmail sign-in is not available yet. Ask your Alonix admin to finish Google setup, then try again.'
+                          : 'Workspace admins connect a mailbox with Sign in with Google — no password needed.'}
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      {/* IMAP host (required) */}
+                      <div>
+                        <label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1 block">
+                          IMAP Host <span className="normal-case font-normal">(required)</span>
+                        </label>
+                        <input
+                          required
+                          id="connector-imap-host"
+                          name="imapHost"
+                          type="text"
+                          key={emailProvider}
+                          defaultValue={
+                            editingConnector?.type === 'EMAIL'
+                              ? String(editingConnector.config?.imapHost || EMAIL_PROVIDER_PRESETS[emailProvider].imapHost)
+                              : EMAIL_PROVIDER_PRESETS[emailProvider].imapHost
+                          }
+                          placeholder="e.g. mail.company.com"
+                          className="w-full rounded-lg border border-border/20 bg-background px-3 py-2 text-sm font-mono"
+                        />
+                      </div>
 
-                  <div className="flex items-start gap-2 rounded-lg bg-info/10 border border-info/20 p-2.5 text-[10px] text-muted-foreground">
-                    <Clock className="h-3.5 w-3.5 text-info shrink-0 mt-0.5" />
-                    <span>
-                      Each group admin adds their own mailbox email &amp; password via their group settings.
-                      One mailbox per group is supported.
-                    </span>
-                  </div>
+                      {/* IMAP port */}
+                      <div>
+                        <label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1 block">
+                          IMAP Port
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="connector-imap-port"
+                            name="imapPort"
+                            type="number"
+                            min={1}
+                            max={65535}
+                            key={`port-${emailProvider}`}
+                            defaultValue={
+                              editingConnector?.type === 'EMAIL'
+                                ? String(editingConnector.config?.imapPort || EMAIL_PROVIDER_PRESETS[emailProvider].imapPort)
+                                : EMAIL_PROVIDER_PRESETS[emailProvider].imapPort
+                            }
+                            placeholder="993"
+                            className="w-full rounded-lg border border-border/20 bg-background px-3 py-2 text-sm pr-10"
+                          />
+                          <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/40 pointer-events-none" />
+                        </div>
+                      </div>
+
+                      <div className="flex items-start gap-2 rounded-lg bg-info/10 border border-info/20 p-2.5 text-[10px] text-muted-foreground">
+                        <Clock className="h-3.5 w-3.5 text-info shrink-0 mt-0.5" />
+                        <span>
+                          Each group admin adds their own mailbox email &amp; app password via their group settings.
+                          One mailbox per group is supported.
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 

@@ -525,6 +525,7 @@ export const adminService = {
     limit?: number;
     ingestSource?: 'connector';
     connectorId?: string;
+    groupId?: string;
   }): Promise<DocumentRow[]> => {
     const { data } = await getOrgPipelineDocuments(params);
     return (data.documents || []).map((row) => normalizePipelineDocument(row as Record<string, unknown>));
@@ -557,7 +558,7 @@ export const adminService = {
       apiClient
         .get<{ members: Record<string, unknown>[] }>(`/admin/groups/${encodeURIComponent(id)}/members`)
         .catch(() => ({ data: { members: [] as Record<string, unknown>[] } })),
-      getOrgPipelineDocuments(),
+      getOrgPipelineDocuments({ groupId: id, limit: 100 }),
       apiClient
         .get<{ invites: Record<string, unknown>[] }>(`/admin/groups/${encodeURIComponent(id)}/invites`)
         .catch(() => ({ data: { invites: [] as Record<string, unknown>[] } })),

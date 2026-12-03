@@ -3,6 +3,7 @@ import { adminService } from '../../../../services/adminService';
 import { useAuthStore } from '../../../../stores/authStore';
 import { useSessionReady } from '../../../../hooks/useSessionReady';
 import { mergePipelineDocumentLists } from '../../../../utils/mergePipelineDocuments';
+import { pipelineDocumentsQueryKey } from '../../../../utils/pipelineDocumentsCache';
 
 /** Org document list (vault API). Invalidate with `['documents']`. */
 export function useDocuments() {
@@ -17,16 +18,17 @@ export function useDocuments() {
 
 /**
  * Pipeline documents for the Documents page.
- * Single query merges org-wide + connector rows (parallel fetch, one cache key).
- * No polling while stages run — live updates use socket job.update + explicit invalidation.
+ * Query key includes activeGroupId so TopNav workspace switches refetch
+ * (X-Group-Id header scopes the API; client filter remains as defense).
  */
 export function usePipelineDocuments() {
   const sessionReady = useSessionReady();
   const orgId = useAuthStore((s) => s.context?.orgId ?? s.user?.orgId);
+  const activeGroupId = useAuthStore((s) => s.context?.activeGroupId ?? null);
   const enabled = sessionReady && !!orgId;
 
   const query = useQuery({
-    queryKey: ['pipeline-documents', orgId, 'all'],
+    queryKey: pipelineDocumentsQueryKey(orgId, 'all', activeGroupId),
     queryFn: async () => {
       const [primary, connector] = await Promise.all([
         adminService.getPipelineDocuments({ limit: 100 }),

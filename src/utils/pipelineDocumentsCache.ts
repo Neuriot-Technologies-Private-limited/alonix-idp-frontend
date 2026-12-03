@@ -19,10 +19,30 @@ export function readPipelineStageStatus(
   return 'idle';
 }
 
-export function pipelineDocumentsQueryKey(orgId?: string | null, scope: 'all' | 'connector' = 'all') {
+/** Resolve workspace for cache keys. Explicit `groupId` wins; otherwise TopNav activeGroupId. */
+function resolvePipelineGroupId(groupId?: string | null): string | null {
+  if (groupId !== undefined) {
+    const trimmed = String(groupId || '').trim();
+    return trimmed || null;
+  }
+  const active = useAuthStore.getState().context?.activeGroupId;
+  const trimmed = String(active || '').trim();
+  return trimmed || null;
+}
+
+/**
+ * Pipeline vault query key — includes workspace so TopNav group switches refetch
+ * (same pattern as dashboard-state / chat sessions).
+ */
+export function pipelineDocumentsQueryKey(
+  orgId?: string | null,
+  scope: 'all' | 'connector' = 'all',
+  groupId?: string | null
+) {
   const oid =
     orgId ?? useAuthStore.getState().context?.orgId ?? useAuthStore.getState().user?.orgId ?? null;
-  return ['pipeline-documents', oid, scope] as const;
+  const gid = resolvePipelineGroupId(groupId);
+  return ['pipeline-documents', oid, gid, scope] as const;
 }
 
 export function pipelineDocumentsQueryPrefix(orgId?: string | null) {
@@ -34,9 +54,10 @@ export function pipelineDocumentsQueryPrefix(orgId?: string | null) {
 export function patchPipelineDocumentsCache(
   queryClient: QueryClient,
   updater: (docs: Record<string, unknown>[]) => Record<string, unknown>[],
-  orgId?: string | null
+  orgId?: string | null,
+  groupId?: string | null
 ) {
-  const key = pipelineDocumentsQueryKey(orgId, 'all');
+  const key = pipelineDocumentsQueryKey(orgId, 'all', groupId);
   const prev = queryClient.getQueryData<Record<string, unknown>[]>(key);
   if (!prev) return;
   queryClient.setQueryData(key, updater([...prev]));
@@ -70,13 +91,14 @@ function mapJobStatusToStageStatus(status: string | undefined): PipelineStageSta
 export function applyJobUpdateToPipelineCache(
   queryClient: QueryClient,
   payload: JobUpdatePayload,
-  orgId?: string | null
+  orgId?: string | null,
+  groupId?: string | null
 ) {
   const docId = payload?.documentId ? String(payload.documentId) : '';
   const stage = jobTaskToStage(payload.taskType);
   if (!docId || !stage) return;
 
-  const key = pipelineDocumentsQueryKey(orgId, 'all');
+  const key = pipelineDocumentsQueryKey(orgId, 'all', groupId);
   const prev = queryClient.getQueryData<Record<string, unknown>[]>(key);
   const docInCache = prev?.some(
     (d) => String(d.id) === docId || String(d._id ?? '') === docId
@@ -111,7 +133,8 @@ export function applyJobUpdateToPipelineCache(
           pipeline: { ...p, [stage]: nextStage },
         });
       }),
-    orgId
+    orgId,
+    groupId
   );
 }
 
@@ -129,23 +152,27 @@ export function optimisticSetPipelineStage(
   docId: string,
   stage: PipelineStageKey,
   status: PipelineStageStatus = 'processing',
-  orgId?: string | null
+  orgId?: string | null,
+  groupId?: string | null
 ) {
   const now = new Date().toISOString();
-  patchPipelineDocumentsCache(queryClient, (docs) =>
-    docs.map((d) => {
-      if (String(d.id) !== String(docId)) return d;
-      const p = mergePipeline(d.pipeline);
-      const nextPipeline = {
-        ...p,
-        [stage]: { status, startTime: now, endTime: null },
-      };
-      return normalizePipelineDocument({
-        ...d,
-        pipeline: nextPipeline,
-      });
-    }),
-    orgId
+  patchPipelineDocumentsCache(
+    queryClient,
+    (docs) =>
+      docs.map((d) => {
+        if (String(d.id) !== String(docId)) return d;
+        const p = mergePipeline(d.pipeline);
+        const nextPipeline = {
+          ...p,
+          [stage]: { status, startTime: now, endTime: null },
+        };
+        return normalizePipelineDocument({
+          ...d,
+          pipeline: nextPipeline,
+        });
+      }),
+    orgId,
+    groupId
   );
 }
 
@@ -155,9 +182,10 @@ export function revertPipelineStage(
   docId: string,
   stage: PipelineStageKey,
   previousStatus: PipelineStageStatus,
-  orgId?: string | null
+  orgId?: string | null,
+  groupId?: string | null
 ) {
-  optimisticSetPipelineStage(queryClient, docId, stage, previousStatus, orgId);
+  optimisticSetPipelineStage(queryClient, docId, stage, previousStatus, orgId, groupId);
 }
 
 /** API failed to start this stage — show error on lifecycle (not idle). */
@@ -165,7 +193,8 @@ export function markPipelineStageFailed(
   queryClient: QueryClient,
   docId: string,
   stage: PipelineStageKey,
-  orgId?: string | null
+  orgId?: string | null,
+  groupId?: string | null
 ) {
   const now = new Date().toISOString();
   patchPipelineDocumentsCache(
@@ -182,7 +211,8 @@ export function markPipelineStageFailed(
           },
         });
       }),
-    orgId
+    orgId,
+    groupId
   );
 }
 
@@ -220,7 +250,7 @@ export function optimisticAppendUploadedDocument(
     pipeline: mergePipeline(null),
   });
 
-  const key = pipelineDocumentsQueryKey(orgId);
+  const key = pipelineDocumentsQueryKey(orgId, 'all', payload.groupId);
   const prev = queryClient.getQueryData<Record<string, unknown>[]>(key) ?? [];
   queryClient.setQueryData(key, () => {
     if (prev.some((d) => String(d.id) === String(payload.id))) return prev;

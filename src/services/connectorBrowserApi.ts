@@ -207,6 +207,7 @@ export interface Mailbox {
   groupId: string;
   groupName?: string;
   emailAddress: string;
+  authType?: 'password' | 'oauth';
   status?: 'ACTIVE' | 'ERROR' | 'PAUSED';
   ingestHistoric?: boolean;
   lastHistoricSyncAt?: string | null;
@@ -224,9 +225,17 @@ export interface TestConnectionResult {
   success: boolean;
   message?: string;
   error?: string;
+  emailAddress?: string;
+  displayName?: string;
+  messages?: number;
+  unseen?: number;
   fileCount?: number;
   folderCount?: number;
   preview?: { name: string; type: string; size: number }[];
+}
+
+export interface OutlookOAuthConfig {
+  enabled: boolean;
 }
 
 export interface IngestResult {
@@ -517,6 +526,67 @@ function apiBaseForRedirect(): string {
 export function getSharepointOAuthStartUrl(orgId?: string): string {
   const scopedOrgId = orgId || resolveOrgId();
   return `${apiBaseForRedirect()}/admin/orgs/${scopedOrgId}/connectors/sharepoint/oauth/start`;
+}
+
+export function getOutlookOAuthStartUrl(options: {
+  connectorId: string;
+  groupId: string;
+  ingestHistoric?: boolean;
+  orgId?: string;
+}): string {
+  const scopedOrgId = options.orgId || resolveOrgId();
+  const params = new URLSearchParams({
+    connectorId: options.connectorId,
+    groupId: options.groupId,
+  });
+  if (options.ingestHistoric) params.set('ingestHistoric', 'true');
+  return `${apiBaseForRedirect()}/admin/orgs/${scopedOrgId}/connectors/outlook/oauth/start?${params.toString()}`;
+}
+
+export async function fetchOutlookOAuthConfig(orgId?: string): Promise<OutlookOAuthConfig> {
+  const scopedOrgId = orgId || resolveOrgId();
+  const { data } = await apiClient.get<OutlookOAuthConfig>(
+    `/admin/orgs/${scopedOrgId}/connectors/outlook/oauth/config`
+  );
+  return data;
+}
+
+export type GmailOAuthConfig = OutlookOAuthConfig;
+
+export function getGmailOAuthStartUrl(options: {
+  connectorId: string;
+  groupId: string;
+  ingestHistoric?: boolean;
+  orgId?: string;
+}): string {
+  const scopedOrgId = options.orgId || resolveOrgId();
+  const params = new URLSearchParams({
+    connectorId: options.connectorId,
+    groupId: options.groupId,
+  });
+  if (options.ingestHistoric) params.set('ingestHistoric', 'true');
+  return `${apiBaseForRedirect()}/admin/orgs/${scopedOrgId}/connectors/gmail/oauth/start?${params.toString()}`;
+}
+
+export async function fetchGmailOAuthConfig(orgId?: string): Promise<GmailOAuthConfig> {
+  const scopedOrgId = orgId || resolveOrgId();
+  const { data } = await apiClient.get<GmailOAuthConfig>(
+    `/admin/orgs/${scopedOrgId}/connectors/gmail/oauth/config`
+  );
+  return data;
+}
+
+export async function testOrgConnector(
+  connectorId: string,
+  payload: { mailboxId?: string } = {},
+  orgId?: string
+): Promise<TestConnectionResult> {
+  const scopedOrgId = orgId || resolveOrgId();
+  const { data } = await apiClient.post<TestConnectionResult>(
+    `/admin/orgs/${scopedOrgId}/connectors/${connectorId}/test`,
+    payload
+  );
+  return data;
 }
 
 export async function fetchSharepointOAuthConfig(orgId?: string): Promise<SharePointOAuthConfig> {

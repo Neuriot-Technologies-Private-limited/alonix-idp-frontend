@@ -204,6 +204,8 @@ export type OrgPipelineDocumentsParams = {
   cursor?: string;
   ingestSource?: 'connector';
   connectorId?: string;
+  /** Explicit workspace (e.g. Group Details); overrides TopNav X-Group-Id scope. */
+  groupId?: string;
 };
 
 /** Org-wide pipeline rows for dashboard / documents (authenticated, org-scoped). */
