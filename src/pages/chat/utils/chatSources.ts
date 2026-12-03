@@ -5,6 +5,40 @@ import type { NormSource } from '../types/chatConversation';
 export const SOURCE_PILL_CLASS =
   'inline-block align-baseline rounded-full bg-info/10 px-2 py-0.5 mx-0.5 text-sm cursor-pointer border border-info/20 text-info transition hover:bg-info/20 hover:border-info/30 hover:-translate-y-px';
 
+function formatShortDate(value: string): string | null {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function emailSourceTitle(s: Record<string, unknown>, fallbackFile: string): string | null {
+  const isEmailSource =
+    s.source_type === 'EMAIL' ||
+    typeof s.email_from === 'string' ||
+    typeof s.email_subject === 'string';
+  if (!isEmailSource) return null;
+
+  const from = typeof s.email_from === 'string' && s.email_from ? `From: ${s.email_from}` : null;
+  const subject =
+    typeof s.email_subject === 'string' && s.email_subject
+      ? `Subject: ${s.email_subject}`
+      : null;
+  const date =
+    typeof s.email_date === 'string' && s.email_date ? formatShortDate(s.email_date) : null;
+  const part =
+    s.email_part === 'body'
+      ? 'Body'
+      : s.email_part === 'attachment'
+        ? `Attachment: ${fallbackFile}`
+        : null;
+
+  return ['Email', from, subject, date, part].filter(Boolean).join(' · ');
+}
+
 export function normalizeSource(src: unknown): NormSource {
   if (!src || typeof src !== 'object') {
     return { title: 'Source', url: '#' };
@@ -19,17 +53,19 @@ export function normalizeSource(src: unknown): NormSource {
     if (ext === 'png') mimeType = 'image/png';
     else if (ext === 'jpg' || ext === 'jpeg') mimeType = 'image/jpeg';
     else if (ext === 'gif') mimeType = 'image/gif';
+    const title = emailSourceTitle(s, fileName) || fileName;
     const pathKey =
       (typeof s.file_path === 'string' && s.file_path) ||
       (typeof s.file_key === 'string' && s.file_key) ||
       (typeof s.document === 'string' && s.document) ||
       undefined;
     return {
-      title: fileName,
+      title,
       url: '#',
       page: pageNum ? Number(pageNum) : undefined,
       confidence: s.confidence as number | undefined,
       file_path: pathKey,
+      file_name: (typeof s.file_name === 'string' && s.file_name) || fileName,
       fileKey: pathKey,
       document: typeof s.document === 'string' ? s.document : undefined,
       document_id:
@@ -38,6 +74,11 @@ export function normalizeSource(src: unknown): NormSource {
         undefined,
       source_file: s.array_buffer ?? s.source_file,
       source_type: (s.type as string) || mimeType,
+      email_from: typeof s.email_from === 'string' ? s.email_from : undefined,
+      email_subject: typeof s.email_subject === 'string' ? s.email_subject : undefined,
+      email_date: typeof s.email_date === 'string' ? s.email_date : undefined,
+      email_part: typeof s.email_part === 'string' ? s.email_part : undefined,
+      email_thread_id: typeof s.email_thread_id === 'string' ? s.email_thread_id : undefined,
     };
   }
   const titleRaw = String(
@@ -47,6 +88,7 @@ export function normalizeSource(src: unknown): NormSource {
       'Source'
   );
   const fileName = titleRaw.replace(/^[a-f0-9]{32}_/, '');
+  const title = emailSourceTitle(s, fileName) || fileName;
   const pageNum = s.page ?? s.page_number;
   const pathKey =
     (typeof s.file_path === 'string' && s.file_path) ||
@@ -54,11 +96,12 @@ export function normalizeSource(src: unknown): NormSource {
     (typeof s.document === 'string' && s.document) ||
     undefined;
   return {
-    title: fileName,
+    title,
     url: (s.url as string) || (s.link as string) || '#',
     page: pageNum ? Number(pageNum) : undefined,
     confidence: s.confidence as number | undefined,
     file_path: pathKey,
+    file_name: (typeof s.file_name === 'string' && s.file_name) || fileName,
     fileKey: pathKey,
     document: typeof s.document === 'string' ? s.document : undefined,
     document_id:
@@ -67,6 +110,11 @@ export function normalizeSource(src: unknown): NormSource {
       undefined,
     source_file: s.source_file,
     source_type: (s.type as string) || 'application/pdf',
+    email_from: typeof s.email_from === 'string' ? s.email_from : undefined,
+    email_subject: typeof s.email_subject === 'string' ? s.email_subject : undefined,
+    email_date: typeof s.email_date === 'string' ? s.email_date : undefined,
+    email_part: typeof s.email_part === 'string' ? s.email_part : undefined,
+    email_thread_id: typeof s.email_thread_id === 'string' ? s.email_thread_id : undefined,
   };
 }
 

@@ -98,8 +98,33 @@ export interface EmailDetail {
 export interface EmailIngestSelection {
   attachmentIds?: string[];
   archivePaths?: string[];
+  includeBody?: boolean;
   ingestAllIngestable?: boolean;
   async?: boolean;
+}
+
+export const EMAIL_BODY_SELECTION_ID = 'body';
+
+export function buildEmailIngestSelection(options: {
+  selectedAttachmentIds?: Iterable<string>;
+  selectedArchivePaths?: Iterable<string>;
+  ingestAllIngestable?: boolean;
+}): EmailIngestSelection {
+  const ingestAll = options.ingestAllIngestable === true;
+  const selectedAttachmentIds = Array.from(options.selectedAttachmentIds ?? [], (id) => String(id));
+  const selectedArchivePaths = Array.from(options.selectedArchivePaths ?? [], (path) => String(path));
+  const includeBody = ingestAll || selectedAttachmentIds.includes(EMAIL_BODY_SELECTION_ID);
+  const attachmentIds = ingestAll
+    ? undefined
+    : selectedAttachmentIds.filter((id) => id && id !== EMAIL_BODY_SELECTION_ID);
+  const archivePaths = ingestAll ? undefined : selectedArchivePaths.filter(Boolean);
+
+  return {
+    attachmentIds: attachmentIds?.length ? attachmentIds : undefined,
+    archivePaths: archivePaths?.length ? archivePaths : undefined,
+    includeBody,
+    ingestAllIngestable: ingestAll ? true : undefined,
+  };
 }
 
 export interface ConnectorIngestedDocument {

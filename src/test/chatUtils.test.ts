@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normalizeSourcesPayload } from '../pages/chat/utils/chatSources';
+import { normalizeSource, normalizeSourcesPayload } from '../pages/chat/utils/chatSources';
 import { mapApiAnswerToPair, mapHistoryMessageToPair, resolvePairId } from '../pages/chat/utils/mapChatMessages';
 import {
   extractClarificationOptions,
@@ -15,6 +15,27 @@ describe('chatSources', () => {
     expect(sources).toHaveLength(1);
     expect(sourcesMap['[Source 1]']?.title).toBe('report.pdf');
     expect(sourcesMap['Source 1']?.title).toBe('report.pdf');
+  });
+
+  it('normalizeSource builds descriptive email titles for body sources', () => {
+    const expectedDate = new Date('2026-12-03T10:30:00.000Z').toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+
+    const source = normalizeSource({
+      source_type: 'EMAIL',
+      email_from: 'billing@example.com',
+      email_subject: 'December invoice',
+      email_date: '2026-12-03T10:30:00.000Z',
+      email_part: 'body',
+      file_name: 'invoice.pdf',
+    });
+
+    expect(source.title).toBe(
+      `Email · From: billing@example.com · Subject: December invoice · ${expectedDate} · Body`
+    );
   });
 });
 

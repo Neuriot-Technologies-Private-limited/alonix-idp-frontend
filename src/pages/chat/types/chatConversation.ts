@@ -4,12 +4,18 @@ export interface NormSource {
   page?: number;
   confidence?: number;
   file_path?: string;
+  file_name?: string;
   fileKey?: string;
   document?: string;
   document_id?: string;
   documentId?: string;
   source_file?: unknown;
   source_type?: string;
+  email_from?: string;
+  email_subject?: string;
+  email_date?: string;
+  email_part?: string;
+  email_thread_id?: string;
 }
 
 export interface PendingChatQuery {

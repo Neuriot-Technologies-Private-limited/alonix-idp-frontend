@@ -38,6 +38,25 @@ describe('connectorIngestOptimistic', () => {
     expect(names).toEqual(['deck.pptx']);
   });
 
+  it('ignores the virtual body selector when resolving attachment file names', () => {
+    const emailDetail = {
+      attachments: [
+        {
+          id: 'att-1',
+          fileName: 'invoice.pdf',
+          ingestable: true,
+          archiveEntries: null,
+        },
+      ],
+    } as EmailDetail;
+
+    const names = resolveSelectedIngestFileNames(emailDetail, {
+      attachmentIds: ['body', 'att-1'],
+    });
+
+    expect(names).toEqual(['invoice.pdf']);
+  });
+
   it('marks optimistic connector rows as failed instead of removing them', () => {
     const queryClient = new QueryClient();
     const orgId = 'org-1';

@@ -7,6 +7,8 @@ import {
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   browseConnector,
+  buildEmailIngestSelection,
+  EMAIL_BODY_SELECTION_ID,
   fetchEmailDetail,
   ingestEmailAttachments,
 } from '../../../services/connectorBrowserApi';
@@ -243,7 +245,7 @@ const EmailMailroomView: React.FC<EmailMailroomViewProps> = ({
     const uid = item.id || item.path;
     if (!uid) return;
     setSelectedUid(String(uid));
-    setSelectedAttachmentIds(new Set());
+    setSelectedAttachmentIds(new Set([EMAIL_BODY_SELECTION_ID]));
     setSelectedArchivePaths(new Set());
     setIngestError('');
     setIngestFeedback(null);
@@ -251,14 +253,18 @@ const EmailMailroomView: React.FC<EmailMailroomViewProps> = ({
     setBodyTab('text');
   }, []);
 
-  const toggleAttachment = (att: EmailAttachmentPreview) => {
-    if (!att.ingestable) return;
+  const toggleAttachmentId = (attachmentId: string) => {
     setSelectedAttachmentIds((prev) => {
       const next = new Set(prev);
-      if (next.has(att.id)) next.delete(att.id);
-      else next.add(att.id);
+      if (next.has(attachmentId)) next.delete(attachmentId);
+      else next.add(attachmentId);
       return next;
     });
+  };
+
+  const toggleAttachment = (att: EmailAttachmentPreview) => {
+    if (!att.ingestable) return;
+    toggleAttachmentId(att.id);
   };
 
   const toggleArchivePath = (sourceKey: string) => {
@@ -310,6 +316,8 @@ const EmailMailroomView: React.FC<EmailMailroomViewProps> = ({
     return count;
   }, [emailDetail]);
 
+  const ingestableItemCount = ingestableAttachmentCount + (emailDetail ? 1 : 0);
+
   const handleIngestSuccess = useCallback(
     (
       result: EmailIngestResult,
@@ -326,7 +334,7 @@ const EmailMailroomView: React.FC<EmailMailroomViewProps> = ({
         mode: queued ? 'queued' : 'completed',
         processed,
         skipped,
-        selectedCount: ingestAll ? ingestableAttachmentCount : selectedForIngest,
+        selectedCount: ingestAll ? ingestableItemCount : selectedForIngest,
       });
       setIsPollingIngest(queued || processed > 0);
 
@@ -371,7 +379,7 @@ const EmailMailroomView: React.FC<EmailMailroomViewProps> = ({
     [
       activeGroupId,
       connectorId,
-      ingestableAttachmentCount,
+      ingestableItemCount,
       onViewIngestedDocuments,
       orgId,
       queryClient,
@@ -384,21 +392,25 @@ const EmailMailroomView: React.FC<EmailMailroomViewProps> = ({
     mutationFn: (payload: { ingestAllIngestable?: boolean }) => {
       const ingestAll = Boolean(payload.ingestAllIngestable);
       const selectedForIngest = ingestAll
-        ? ingestableAttachmentCount
+        ? ingestableItemCount
         : selectedAttachmentIds.size + selectedArchivePaths.size;
-      return ingestEmailAttachments(connectorId, selectedUid!, {
-        attachmentIds: ingestAll ? undefined : Array.from(selectedAttachmentIds),
-        archivePaths: ingestAll ? undefined : Array.from(selectedArchivePaths),
+      const selection = buildEmailIngestSelection({
+        selectedAttachmentIds,
+        selectedArchivePaths,
         ingestAllIngestable: ingestAll,
-      }, mailboxId).then((result) => ({ result, selectedForIngest, ingestAll }));
+      });
+      return ingestEmailAttachments(connectorId, selectedUid!, selection, mailboxId).then(
+        (result) => ({ result, selectedForIngest, ingestAll })
+      );
     },
     onMutate: (payload) => {
       const ingestAll = Boolean(payload.ingestAllIngestable);
-      const fileNames = resolveSelectedIngestFileNames(emailDetail, {
+      const selection = buildEmailIngestSelection({
+        selectedAttachmentIds,
+        selectedArchivePaths,
         ingestAllIngestable: ingestAll,
-        attachmentIds: ingestAll ? undefined : Array.from(selectedAttachmentIds),
-        archivePaths: ingestAll ? undefined : Array.from(selectedArchivePaths),
       });
+      const fileNames = resolveSelectedIngestFileNames(emailDetail, selection);
       optimisticAppendConnectorDocuments(
         queryClient,
         fileNames.map((fileName) => ({
@@ -633,9 +645,43 @@ const EmailMailroomView: React.FC<EmailMailroomViewProps> = ({
                 <div className="flex items-center gap-2 mb-3">
                   <Paperclip className="w-4 h-4 text-muted-foreground" />
                   <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/70">
-                    Attachments ({emailDetail.attachments.length})
+                    Attachments ({emailDetail.attachments.length}) + body
                   </p>
                 </div>
+
+                {(() => {
+                  const item = ingestionItemForKey(emailDetail, EMAIL_BODY_SELECTION_ID);
+                  return (
+                    <div className="mb-3 rounded-xl border border-border/25 bg-surface-lowest/40">
+                      <div className="flex items-center gap-3 px-3 py-2.5">
+                        <input
+                          type="checkbox"
+                          checked={selectedAttachmentIds.has(EMAIL_BODY_SELECTION_ID)}
+                          onChange={() => toggleAttachmentId(EMAIL_BODY_SELECTION_ID)}
+                          className="rounded border-border/50"
+                          aria-label="Select email body"
+                        />
+                        <div className="h-8 w-8 rounded-lg flex items-center justify-center shrink-0 bg-sky-400/10 text-sky-400">
+                          <Mail className="w-3.5 h-3.5" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold">Email body</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            Ingest the message body alongside any selected attachments.
+                          </p>
+                        </div>
+                        <div className="flex flex-col items-end gap-0.5 shrink-0">
+                          {statusBadge(item?.status || 'not_ingested', item?.errorMessage)}
+                          {item?.status === 'failed' && item.errorMessage ? (
+                            <p className="max-w-[10rem] text-[9px] text-destructive/85 text-right line-clamp-2" title={item.errorMessage}>
+                              {item.errorMessage}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {emailDetail.attachments.length === 0 ? (
                   <p className="text-xs text-muted-foreground">No attachments</p>
@@ -825,7 +871,7 @@ const EmailMailroomView: React.FC<EmailMailroomViewProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={ingestMutation.isPending || ingestBlocked || ingestableAttachmentCount === 0}
+                  disabled={ingestMutation.isPending || ingestBlocked || ingestableItemCount === 0}
                   onClick={() => {
                     if (ingestBlocked) {
                       setIngestError(capMessage('documentsMonth'));
@@ -837,7 +883,7 @@ const EmailMailroomView: React.FC<EmailMailroomViewProps> = ({
                   }}
                   className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border border-primary/30 text-primary text-xs font-bold uppercase tracking-wider hover:bg-primary/5 disabled:opacity-50"
                 >
-                  Ingest all ingestable ({ingestableAttachmentCount})
+                  Ingest all ingestable ({ingestableItemCount})
                 </button>
               </div>
               {ingestError ? <p className="text-xs text-destructive text-center">{ingestError}</p> : null}

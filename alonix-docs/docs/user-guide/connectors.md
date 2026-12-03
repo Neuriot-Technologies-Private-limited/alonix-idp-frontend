@@ -73,6 +73,7 @@ Validate connector rules with non-production data before pointing at live ShareP
 :::
 
 - Email connectors work well for invoice inboxes and shared aliases.
+- In the email mailroom, the message body can be ingested alongside selected attachments.
 - SFTP suits batch drops from partners or legacy systems.
 
 ## Best Practices
