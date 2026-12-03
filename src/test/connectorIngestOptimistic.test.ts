@@ -58,7 +58,15 @@ describe('connectorIngestOptimistic', () => {
   });
 
   it('includes a body-only optimistic filename when requested', () => {
-    const emailDetail = {
+    const emailDetail: EmailDetail = {
+      uid: '1',
+      messageId: '<msg-1@example.com>',
+      from: 'sender@example.com',
+      to: ['inbox@example.com'],
+      subject: 'Body only',
+      date: '2026-12-03T00:00:00.000Z',
+      seen: false,
+      body: { text: 'Hello', html: null },
       attachments: [],
       ingestion: {
         items: [
@@ -73,7 +81,7 @@ describe('connectorIngestOptimistic', () => {
         ingestedCount: 0,
         failedCount: 0,
       },
-    } as EmailDetail;
+    };
 
     const names = resolveSelectedIngestFileNames(emailDetail, {
       includeBody: true,
