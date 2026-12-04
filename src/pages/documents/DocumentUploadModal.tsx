@@ -292,7 +292,7 @@ export const DocumentUploadModal: React.FC<DocumentUploadModalProps> = ({
           <input
             type="file"
             multiple
-            accept=".pdf,.json,.xlsx,.xls,.csv,.txt,.doc,.docx,.png,.jpg,.jpeg,.tif,.tiff,.webp,application/pdf,application/json,text/csv,text/plain"
+            accept=".pdf,.json,.xlsx,.xls,.csv,.txt,.doc,.docx,.png,.jpg,.jpeg,.tif,.tiff,.webp,.eml,.msg,application/pdf,application/json,text/csv,text/plain,message/rfc822,application/vnd.ms-outlook"
             className="absolute inset-0 cursor-pointer opacity-0"
             disabled={dedupChecking}
             onChange={(e) => {

@@ -3,7 +3,7 @@
     "title": "Upload documents",
     "subtitle": "Pipeline · same sensitivity for the whole batch",
     "dropZoneTitle": "Drop files here or tap to browse",
-    "dropZoneHint": "PDF, JSON, XLSX, CSV · up to 50MB each",
+    "dropZoneHint": "PDF, JSON, XLSX, CSV, EML, MSG · up to 50MB each",
     "batchSettings": "Batch settings",
     "workspaceLabel": "Workspace",
     "workspacePlaceholder": "Select workspace…",
