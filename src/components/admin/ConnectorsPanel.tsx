@@ -960,7 +960,8 @@ export const ConnectorsPanel: React.FC = () => {
                       {sharepointOAuthConfig?.enabled && !showSharepointAzureSetup ? (
                         <>
                           <p className="text-xs text-muted-foreground">
-                            Step 2 — Sign in with Microsoft to pick a SharePoint site.
+                            Step 2 — Sign in with Microsoft to pick a SharePoint site. A Microsoft 365 admin
+                            must approve access once.
                           </p>
                           <button
                             type="button"

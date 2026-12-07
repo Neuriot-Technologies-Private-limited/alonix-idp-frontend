@@ -31,6 +31,7 @@ export const SharePointConnectorSetup: React.FC<SharePointConnectorSetupProps> =
   const { data: settings, isLoading } = useOrgSharePointSettings();
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
+  const [testTenantId, setTestTenantId] = useState('');
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [status, setStatus] = useState('');
@@ -80,7 +81,7 @@ export const SharePointConnectorSetup: React.FC<SharePointConnectorSetupProps> =
     setTesting(true);
     setStatus('');
     try {
-      const result = await adminService.testOrgSharePointSettings();
+      const result = await adminService.testOrgSharePointSettings(testTenantId);
       setStatus(result.message || 'Credentials verified with Microsoft.');
     } catch (err) {
       const e2 = err as { response?: { data?: { message?: string } } };
@@ -173,6 +174,17 @@ export const SharePointConnectorSetup: React.FC<SharePointConnectorSetupProps> =
             type="password"
             placeholder={settings?.hasClientSecret ? 'Enter new secret to rotate' : 'Paste secret value from Azure'}
             className="w-full rounded-lg border border-border/20 bg-background px-3 py-2 text-sm"
+          />
+        </div>
+        <div>
+          <label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-1 block">
+            Tenant ID <span className="font-normal">(optional — only used by Test)</span>
+          </label>
+          <input
+            value={testTenantId}
+            onChange={(e) => setTestTenantId(e.target.value)}
+            placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx or contoso.onmicrosoft.com"
+            className="w-full rounded-lg border border-border/20 bg-background px-3 py-2 text-sm font-mono"
           />
         </div>
       </div>

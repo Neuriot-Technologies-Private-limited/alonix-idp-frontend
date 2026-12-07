@@ -745,10 +745,13 @@ export const adminService = {
     return data.settings;
   },
 
-  testOrgSharePointSettings: async (): Promise<{ ok: boolean; message: string }> => {
+  testOrgSharePointSettings: async (
+    tenantId?: string
+  ): Promise<{ ok: boolean; verified?: boolean; message: string }> => {
     const orgId = requireOrgId();
-    const { data } = await apiClient.post<{ ok: boolean; message: string }>(
-      `/admin/orgs/${encodeURIComponent(orgId)}/sharepoint-settings/test`
+    const { data } = await apiClient.post<{ ok: boolean; verified?: boolean; message: string }>(
+      `/admin/orgs/${encodeURIComponent(orgId)}/sharepoint-settings/test`,
+      tenantId?.trim() ? { tenantId: tenantId.trim() } : {}
     );
     return data;
   },
