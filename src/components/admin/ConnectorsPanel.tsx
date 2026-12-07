@@ -367,7 +367,7 @@ export const ConnectorsPanel: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const startSharepointOAuth = () => {
+  const startSharepointOAuth = (reconsent = false) => {
     if (connectorBlocked) {
       appAlert({
         variant: 'warning',
@@ -376,7 +376,8 @@ export const ConnectorsPanel: React.FC = () => {
       });
       return;
     }
-    window.location.href = getSharepointOAuthStartUrl(orgId || undefined);
+    const startUrl = getSharepointOAuthStartUrl(orgId || undefined);
+    window.location.href = reconsent ? `${startUrl}?reconsent=1` : startUrl;
   };
 
   const isManagedSharepoint = (c: Connector) =>
@@ -965,11 +966,18 @@ export const ConnectorsPanel: React.FC = () => {
                           </p>
                           <button
                             type="button"
-                            onClick={startSharepointOAuth}
+                            onClick={() => startSharepointOAuth()}
                             className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 px-4 py-3 text-sm font-bold text-emerald-600 dark:text-emerald-400 transition-all hover:bg-emerald-500/25"
                           >
                             <Link2 className="h-4 w-4" />
                             Connect with Microsoft
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => startSharepointOAuth(true)}
+                            className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+                          >
+                            Different Microsoft tenant? Approve again →
                           </button>
                           <button
                             type="button"
