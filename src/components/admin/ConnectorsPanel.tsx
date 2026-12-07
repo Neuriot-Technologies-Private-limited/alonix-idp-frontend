@@ -350,7 +350,8 @@ export const ConnectorsPanel: React.FC = () => {
     setShowAdvancedSharepoint(
       connector.type === 'SHAREPOINT' &&
         connector.config?.authMode !== 'managed' &&
-        connector.config?.authMode !== 'alonix_oauth'
+        connector.config?.authMode !== 'alonix_oauth' &&
+        connector.config?.authMode !== 'delegated'
     );
     if (connector.type === 'EMAIL') {
       const provider = connector.config?.provider as EmailProvider | undefined;
@@ -367,7 +368,7 @@ export const ConnectorsPanel: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const startSharepointOAuth = (reconsent = false) => {
+  const startSharepointOAuth = (adminApproved = false) => {
     if (connectorBlocked) {
       appAlert({
         variant: 'warning',
@@ -377,11 +378,14 @@ export const ConnectorsPanel: React.FC = () => {
       return;
     }
     const startUrl = getSharepointOAuthStartUrl(orgId || undefined);
-    window.location.href = reconsent ? `${startUrl}?reconsent=1` : startUrl;
+    // Default: sign in with your own Microsoft account (like Outlook). `mode=app` = admin-approved app access.
+    window.location.href = adminApproved ? `${startUrl}?mode=app` : startUrl;
   };
 
   const isManagedSharepoint = (c: Connector) =>
-    c.config?.authMode === 'managed' || c.config?.authMode === 'alonix_oauth';
+    c.config?.authMode === 'managed' ||
+    c.config?.authMode === 'alonix_oauth' ||
+    c.config?.authMode === 'delegated';
 
   const toggleAutoIngest = async (connector: Connector) => {
     const newVal = connector.config?.autoIngest === false ? true : false;
@@ -961,8 +965,8 @@ export const ConnectorsPanel: React.FC = () => {
                       {sharepointOAuthConfig?.enabled && !showSharepointAzureSetup ? (
                         <>
                           <p className="text-xs text-muted-foreground">
-                            Step 2 — Sign in with Microsoft to pick a SharePoint site. A Microsoft 365 admin
-                            must approve access once.
+                            Sign in with your Microsoft work account to pick a SharePoint site. The connector
+                            reads the files your account can access.
                           </p>
                           <button
                             type="button"
@@ -977,7 +981,7 @@ export const ConnectorsPanel: React.FC = () => {
                             onClick={() => startSharepointOAuth(true)}
                             className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground"
                           >
-                            Different Microsoft tenant? Approve again →
+                            Use admin-approved app access instead →
                           </button>
                           <button
                             type="button"
