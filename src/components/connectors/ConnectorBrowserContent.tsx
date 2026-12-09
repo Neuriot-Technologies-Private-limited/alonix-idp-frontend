@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect } from 'react';
 import {
   Network, Mail, FolderOpen, Server, ChevronRight, Home,
   File, Folder, Loader2, AlertCircle, RefreshCw,
-  Zap, CheckCircle2, Search, LayoutGrid, X,
+  Zap, Search, LayoutGrid, X,
   Plug, Pause, Play,
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -23,6 +23,10 @@ import { cn } from '../../utils/cn';
 import { quotaErrorMessage } from '../../utils/billingQuota';
 import { billingSubscriptionQueryKey, useOrgQuota } from '../../hooks/useOrgQuota';
 import { refreshDocumentsAfterConnectorIngest } from '../../utils/connectorIngestFeedback';
+import {
+  failOptimisticConnectorDocuments,
+  optimisticAppendConnectorDocuments,
+} from '../../utils/connectorIngestOptimistic';
 
 export interface ConnectorBrowserContentProps {
   /** Full page hero vs compact modal header */
@@ -106,6 +110,8 @@ const ConnectorBrowserContent: React.FC<ConnectorBrowserContentProps> = ({
   const [breadcrumbs, setBreadcrumbs] = useState<{ label: string; path: string; itemId?: string }[]>([]);
   const [selectedItem, setSelectedItem] = useState<ConnectorItem | null>(null);
   const [ingestSuccessKey, setIngestSuccessKey] = useState<string>('');
+  /** Files already queued this session — keeps Ingest disabled and shows status. */
+  const [queuedIngestKeys, setQueuedIngestKeys] = useState<Set<string>>(() => new Set());
   const [search, setSearch] = useState('');
 
   useEffect(() => {
@@ -233,15 +239,53 @@ const ConnectorBrowserContent: React.FC<ConnectorBrowserContentProps> = ({
         groupId: activeGroupId,
       });
     },
-    onSuccess: (_, item) => {
+    onMutate: (item) => {
+      const key = ingestItemKey(selectedConnectorId, item);
       setIngestError('');
-      setIngestSuccessKey(ingestItemKey(selectedConnectorId, item));
-      setTimeout(() => setIngestSuccessKey(''), 4000);
-      void queryClient.invalidateQueries({ queryKey: billingSubscriptionQueryKey(orgId) });
-      void refreshDocumentsAfterConnectorIngest(queryClient, orgId);
+      setQueuedIngestKeys((prev) => {
+        const next = new Set(prev);
+        next.add(key);
+        return next;
+      });
+      setIngestSuccessKey(key);
+      optimisticAppendConnectorDocuments(
+        queryClient,
+        [
+          {
+            fileName: item.name,
+            connectorId: selectedConnectorId,
+            connectorType: selectedConnector?.type || 'SHAREPOINT',
+          },
+        ],
+        orgId,
+        activeGroupId
+      );
+      return { key, fileName: item.name };
     },
-    onError: (err: unknown) => {
-      setIngestError(quotaErrorMessage(err, 'Failed to queue ingest. Please try again.'));
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: billingSubscriptionQueryKey(orgId) });
+      void refreshDocumentsAfterConnectorIngest(queryClient, orgId, undefined, activeGroupId);
+    },
+    onError: (err: unknown, _item, context) => {
+      const message = quotaErrorMessage(err, 'Failed to queue ingest. Please try again.');
+      setIngestError(message);
+      if (context?.key) {
+        setQueuedIngestKeys((prev) => {
+          const next = new Set(prev);
+          next.delete(context.key);
+          return next;
+        });
+        if (ingestSuccessKey === context.key) setIngestSuccessKey('');
+      }
+      if (context?.fileName) {
+        failOptimisticConnectorDocuments(
+          queryClient,
+          [context.fileName],
+          orgId,
+          activeGroupId,
+          message
+        );
+      }
     },
   });
 
@@ -647,6 +691,7 @@ const ConnectorBrowserContent: React.FC<ConnectorBrowserContentProps> = ({
                 {filteredItems.map((item) => {
                   const isActive = selectedItem?.path === item.path && selectedItem?.id === item.id;
                   const itemKey = item.id ?? item.path ?? item.name;
+                  const queued = queuedIngestKeys.has(ingestItemKey(selectedConnectorId, item));
                   return (
                     <button
                       key={itemKey}
@@ -677,6 +722,11 @@ const ConnectorBrowserContent: React.FC<ConnectorBrowserContentProps> = ({
                         <p className="text-sm font-medium text-foreground truncate">{item.name}</p>
                         {item.from && <p className="text-[10px] text-muted-foreground truncate">{item.from}</p>}
                       </div>
+                      {queued ? (
+                        <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">
+                          Queued
+                        </span>
+                      ) : null}
                       <div className="text-right shrink-0">
                         <p className="text-[10px] text-muted-foreground">{formatSize(item.size)}</p>
                         <p className="text-[10px] text-muted-foreground">{formatDate(item.mtime)}</p>
@@ -755,59 +805,75 @@ const ConnectorBrowserContent: React.FC<ConnectorBrowserContentProps> = ({
               </div>
 
               <div className="mt-auto space-y-2">
-                {ingestSuccessKey === ingestItemKey(selectedConnectorId, selectedItem) ? (
-                  <div className="flex items-center justify-center gap-2 py-3 rounded-xl bg-success/10 border border-success/20 text-success text-sm font-bold">
-                    <CheckCircle2 className="w-4 h-4" />
-                    Queued for ingestion!
-                  </div>
-                ) : (
-                  <>
-                    {ingestionPaused ? (
+                {(() => {
+                  const selectedKey = ingestItemKey(selectedConnectorId, selectedItem);
+                  const isQueued = queuedIngestKeys.has(selectedKey);
+                  if (isQueued || ingestSuccessKey === selectedKey) {
+                    return (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-center gap-2 py-3 rounded-xl bg-primary/10 border border-primary/20 text-primary text-sm font-bold">
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          Queued — pipeline running
+                        </div>
+                        <p className="text-[10px] text-muted-foreground text-center">
+                          Check Documents for live ingestion status. This file stays locked here so it is not queued twice.
+                        </p>
+                      </div>
+                    );
+                  }
+                  if (ingestionPaused) {
+                    return (
                       <div className="rounded-xl border border-amber-400/20 bg-amber-400/5 px-3 py-2.5 text-center">
                         <p className="text-[11px] font-semibold text-amber-400/90">
                           Connector is paused. Resume it to ingest files.
                         </p>
                       </div>
-                    ) : !activeGroupId ? (
+                    );
+                  }
+                  if (!activeGroupId) {
+                    return (
                       <div className="rounded-xl border border-amber-400/20 bg-amber-400/5 px-3 py-2.5 text-center">
                         <p className="text-[11px] font-semibold text-amber-400/90">
                           Select a workspace from the top bar to ingest into that group.
                         </p>
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        id={`ingest-file-${selectedItem.id ?? selectedItem.path ?? selectedItem.name}`}
-                        title={ingestBlocked ? capMessage('documentsMonth') : undefined}
-                        onClick={() => {
-                          if (ingestBlocked) {
-                            setIngestError(capMessage('documentsMonth'));
-                            return;
-                          }
-                          setIngestError('');
-                          ingestMutation.mutate(selectedItem);
-                        }}
-                        disabled={ingestMutation.isPending || ingestBlocked || ingestionPaused}
-                        className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-primary text-primary-foreground text-sm font-black uppercase tracking-wider hover:opacity-90 transition-opacity disabled:opacity-50"
-                      >
-                        {ingestMutation.isPending
-                          ? <><Loader2 className="w-4 h-4 animate-spin" /> Queuing…</>
-                          : <><Zap className="w-4 h-4" /> Ingest This File</>
+                    );
+                  }
+                  return (
+                    <button
+                      type="button"
+                      id={`ingest-file-${selectedItem.id ?? selectedItem.path ?? selectedItem.name}`}
+                      title={ingestBlocked ? capMessage('documentsMonth') : undefined}
+                      onClick={() => {
+                        if (ingestBlocked) {
+                          setIngestError(capMessage('documentsMonth'));
+                          return;
                         }
-                      </button>
-                    )}
-                  </>
-                )}
+                        setIngestError('');
+                        ingestMutation.mutate(selectedItem);
+                      }}
+                      disabled={ingestMutation.isPending || ingestBlocked || ingestionPaused}
+                      className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-primary text-primary-foreground text-sm font-black uppercase tracking-wider hover:opacity-90 transition-opacity disabled:opacity-50"
+                    >
+                      {ingestMutation.isPending
+                        ? <><Loader2 className="w-4 h-4 animate-spin" /> Queuing…</>
+                        : <><Zap className="w-4 h-4" /> Ingest This File</>
+                      }
+                    </button>
+                  );
+                })()}
                 {(ingestError || ingestMutation.isError) && (
                   <p className="text-xs text-destructive text-center">
                     {ingestError || 'Failed to queue. Please try again.'}
                   </p>
                 )}
-                <p className="text-[10px] text-muted-foreground text-center">
-                  {activeGroupId
-                    ? `File will be ingested into ${activeGroup?.groupName || 'the selected workspace'}`
-                    : 'File will be processed through the AI ingestion pipeline'}
-                </p>
+                {!queuedIngestKeys.has(ingestItemKey(selectedConnectorId, selectedItem)) ? (
+                  <p className="text-[10px] text-muted-foreground text-center">
+                    {activeGroupId
+                      ? `File will be ingested into ${activeGroup?.groupName || 'the selected workspace'}`
+                      : 'File will be processed through the AI ingestion pipeline'}
+                  </p>
+                ) : null}
               </div>
             </div>
           )}
