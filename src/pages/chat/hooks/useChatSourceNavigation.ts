@@ -15,9 +15,15 @@ function resolveMimeType(source: NormSource): string {
   return mimeType;
 }
 
-function openUrlWithPage(url: string, mimeType: string, page?: number) {
+function openUrlWithPage(
+  url: string,
+  mimeType: string,
+  page?: number,
+  opts?: { kind?: 'origin' | 's3' }
+) {
   let finalUrl = url;
-  if (mimeType === 'application/pdf' && page) {
+  // Microsoft origin links (SharePoint / Outlook) do not use PDF #page fragments.
+  if (opts?.kind !== 'origin' && mimeType === 'application/pdf' && page) {
     finalUrl = `${url}#page=${page}`;
   }
   window.open(finalUrl, '_blank', 'noopener,noreferrer');
@@ -39,7 +45,7 @@ export function useChatSourceNavigation(
           const byId = await getDocumentAccessUrl(documentId, activeGroupId || undefined);
           const freshUrl = byId?.data?.url;
           if (freshUrl) {
-            openUrlWithPage(freshUrl, mimeType, source.page);
+            openUrlWithPage(freshUrl, mimeType, source.page, { kind: byId?.data?.kind });
             return;
           }
         }
@@ -49,7 +55,7 @@ export function useChatSourceNavigation(
           const fresh = await getFreshSourceUrl(fileKey, null, activeGroupId || undefined);
           const freshUrl = fresh?.data?.url;
           if (freshUrl) {
-            openUrlWithPage(freshUrl, mimeType, source.page);
+            openUrlWithPage(freshUrl, mimeType, source.page, { kind: fresh?.data?.kind });
             return;
           }
         }

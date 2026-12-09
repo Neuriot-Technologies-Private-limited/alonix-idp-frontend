@@ -174,20 +174,29 @@ export async function getJobStatus(jobId: string, groupId?: string | null) {
   );
 }
 
+export type SourceUrlKind = 'origin' | 's3';
+
+export type SourceUrlResponse = {
+  url: string;
+  fileKey?: string;
+  kind?: SourceUrlKind;
+  expiresInSec?: number;
+};
+
 export async function getFreshSourceUrl(
   fileKey: string,
   _mimeHint: string | null,
   groupId?: string | null
 ) {
   const base = documentsBase(groupId);
-  return apiClient.post<{ url: string; fileKey?: string; expiresInSec?: number }>(`${base}/source-url`, {
+  return apiClient.post<SourceUrlResponse>(`${base}/source-url`, {
     fileKey,
   });
 }
 
 export async function getDocumentAccessUrl(documentId: string, groupId?: string | null) {
   const base = documentsBase(groupId);
-  return apiClient.post<{ url: string; fileKey?: string; expiresInSec?: number }>(`${base}/source-url`, {
+  return apiClient.post<SourceUrlResponse>(`${base}/source-url`, {
     documentId,
   });
 }
