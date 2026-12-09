@@ -3,10 +3,18 @@ import {
   Network, Mail, FolderOpen, Server, ChevronRight, Home,
   File, Folder, Loader2, AlertCircle, RefreshCw,
   Zap, CheckCircle2, Search, LayoutGrid, X,
-  Plug,
+  Plug, Pause, Play,
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { browseConnector, ingestFile, listMailboxes, listMailboxesForGroup, listOrgConnectors } from '../../services/connectorBrowserApi';
+import {
+  browseConnector,
+  ingestFile,
+  listMailboxes,
+  listMailboxesForGroup,
+  listOrgConnectors,
+  pauseConnector,
+  resumeConnector,
+} from '../../services/connectorBrowserApi';
 import type { BrowseResult, ConnectorItem, Mailbox, OrgConnector } from '../../services/connectorBrowserApi';
 import EmailMailroomView from './email/EmailMailroomView';
 import EmailMailboxConnectForm from './email/EmailMailboxConnectForm';
@@ -117,7 +125,7 @@ const ConnectorBrowserContent: React.FC<ConnectorBrowserContentProps> = ({
     queryKey: ['connectors', orgId],
     queryFn: async () => {
       const rows = await listOrgConnectors(orgId || undefined);
-      return rows.filter((c) => c.status === 'ACTIVE');
+      return rows.filter((c) => c.status === 'ACTIVE' || c.status === 'PAUSED');
     },
     enabled: !!orgId,
   });
@@ -178,6 +186,27 @@ const ConnectorBrowserContent: React.FC<ConnectorBrowserContentProps> = ({
     mailboxes.find((m) => m._id === selectedMailboxId) ??
     groupMailboxes.find((m) => m._id === selectedMailboxId) ??
     mailboxForActiveGroup;
+
+  const connectorPaused = selectedConnector?.status === 'PAUSED';
+  const mailboxPaused = selectedMailbox?.status === 'PAUSED';
+  const ingestionPaused = Boolean(connectorPaused || mailboxPaused);
+
+  const pauseResumeMutation = useMutation({
+    mutationFn: async (action: 'pause' | 'resume') => {
+      if (!selectedConnectorId) throw new Error('No connector selected');
+      return action === 'pause'
+        ? pauseConnector(selectedConnectorId, orgId || undefined)
+        : resumeConnector(selectedConnectorId, orgId || undefined);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['connectors', orgId] });
+      void queryClient.invalidateQueries({ queryKey: ['connector-mailboxes', selectedConnectorId] });
+      void queryClient.invalidateQueries({ queryKey: ['group-mailbox', orgId, activeGroupId] });
+    },
+    onError: (err: unknown) => {
+      setIngestError(quotaErrorMessage(err, 'Failed to update connector status.'));
+    },
+  });
 
   const { data: browseData, isLoading: loadingBrowse, error: browseError, refetch } = useQuery<BrowseResult>({
     queryKey: ['connector-browse', selectedConnectorId, currentPath, currentFolderId],
@@ -339,7 +368,7 @@ const ConnectorBrowserContent: React.FC<ConnectorBrowserContentProps> = ({
               isModal ? 'border-border/35 bg-surface-high/25 dark:border-border/45 dark:bg-surface-high/15' : 'border-border/10'
             )}
           >
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Active Connectors</p>
+            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Connectors</p>
           </div>
           <div className="flex-1 overflow-y-auto p-2 space-y-1 min-h-0">
             {loadingConnectors ? (
@@ -347,11 +376,12 @@ const ConnectorBrowserContent: React.FC<ConnectorBrowserContentProps> = ({
             ) : connectors.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
                 <Network className="h-8 w-8 text-muted-foreground/20 mb-2" />
-                <p className="text-xs text-muted-foreground">No active connectors.<br />Ask your admin to set one up.</p>
+                <p className="text-xs text-muted-foreground">No connectors available.<br />Ask your admin to set one up.</p>
               </div>
             ) : connectors.map((c) => {
               const meta = getConnectorTypeMeta(c.type);
               const isSelected = c._id === selectedConnectorId;
+              const isPaused = c.status === 'PAUSED';
               return (
                 <button
                   key={c._id}
@@ -369,13 +399,49 @@ const ConnectorBrowserContent: React.FC<ConnectorBrowserContentProps> = ({
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className={cn('text-sm font-bold truncate', isSelected ? 'text-primary' : 'text-foreground')}>{c.name}</p>
-                    <p className="text-[10px] text-muted-foreground uppercase tracking-wider">{meta.label}</p>
+                    <p className="text-[10px] text-muted-foreground uppercase tracking-wider">
+                      {meta.label}
+                      {isPaused ? ' · Paused' : ''}
+                    </p>
                   </div>
+                  {isPaused ? (
+                    <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+                      Paused
+                    </span>
+                  ) : null}
                   {isSelected && <ChevronRight className="w-3.5 h-3.5 text-primary shrink-0" />}
                 </button>
               );
             })}
           </div>
+          {isCompanyAdmin && selectedConnectorId && selectedConnector ? (
+            <div className="shrink-0 border-t border-border/30 p-2">
+              <button
+                type="button"
+                id={`browser-pause-resume-${selectedConnectorId}`}
+                disabled={pauseResumeMutation.isPending || selectedConnector.status === 'ERROR'}
+                onClick={() => {
+                  setIngestError('');
+                  pauseResumeMutation.mutate(connectorPaused ? 'resume' : 'pause');
+                }}
+                className={cn(
+                  'w-full inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50',
+                  connectorPaused
+                    ? 'bg-success/10 text-success hover:bg-success/15'
+                    : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/15'
+                )}
+              >
+                {pauseResumeMutation.isPending ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : connectorPaused ? (
+                  <Play className="w-3.5 h-3.5" />
+                ) : (
+                  <Pause className="w-3.5 h-3.5" />
+                )}
+                {connectorPaused ? 'Resume connector' : 'Pause connector'}
+              </button>
+            </div>
+          ) : null}
         </aside>
 
         {isEmailConnector && selectedConnectorId ? (
@@ -428,6 +494,7 @@ const ConnectorBrowserContent: React.FC<ConnectorBrowserContentProps> = ({
                 connectorName={selectedMailbox?.emailAddress || selectedConnector?.name || 'Email'}
                 variant={variant}
                 onViewIngestedDocuments={onViewIngestedDocuments}
+                ingestionPaused={ingestionPaused}
               />
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center p-6 sm:p-10 min-h-[280px] overflow-y-auto">
@@ -450,6 +517,16 @@ const ConnectorBrowserContent: React.FC<ConnectorBrowserContentProps> = ({
                     <p className="text-sm text-muted-foreground leading-relaxed">
                       Ask your group admin to connect an email inbox for{' '}
                       <span className="font-semibold text-foreground">{activeGroup?.groupName || 'this workspace'}</span>.
+                    </p>
+                  </div>
+                ) : connectorPaused ? (
+                  <div className="max-w-sm text-center space-y-3">
+                    <div className="mx-auto h-12 w-12 rounded-2xl bg-amber-400/10 border border-amber-400/20 flex items-center justify-center">
+                      <Pause className="w-6 h-6 text-amber-400" />
+                    </div>
+                    <p className="font-display text-base font-bold text-foreground">Connector paused</p>
+                    <p className="text-sm text-muted-foreground leading-relaxed">
+                      Resume this connector before connecting a mailbox or ingesting email.
                     </p>
                   </div>
                 ) : (
@@ -685,7 +762,13 @@ const ConnectorBrowserContent: React.FC<ConnectorBrowserContentProps> = ({
                   </div>
                 ) : (
                   <>
-                    {!activeGroupId ? (
+                    {ingestionPaused ? (
+                      <div className="rounded-xl border border-amber-400/20 bg-amber-400/5 px-3 py-2.5 text-center">
+                        <p className="text-[11px] font-semibold text-amber-400/90">
+                          Connector is paused. Resume it to ingest files.
+                        </p>
+                      </div>
+                    ) : !activeGroupId ? (
                       <div className="rounded-xl border border-amber-400/20 bg-amber-400/5 px-3 py-2.5 text-center">
                         <p className="text-[11px] font-semibold text-amber-400/90">
                           Select a workspace from the top bar to ingest into that group.
@@ -704,7 +787,7 @@ const ConnectorBrowserContent: React.FC<ConnectorBrowserContentProps> = ({
                           setIngestError('');
                           ingestMutation.mutate(selectedItem);
                         }}
-                        disabled={ingestMutation.isPending || ingestBlocked}
+                        disabled={ingestMutation.isPending || ingestBlocked || ingestionPaused}
                         className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-primary text-primary-foreground text-sm font-black uppercase tracking-wider hover:opacity-90 transition-opacity disabled:opacity-50"
                       >
                         {ingestMutation.isPending

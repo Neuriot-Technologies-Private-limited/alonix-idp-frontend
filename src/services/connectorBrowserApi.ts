@@ -456,6 +456,28 @@ export async function updateConnector(
   return data;
 }
 
+export async function pauseConnector(
+  connectorId: string,
+  orgId?: string
+): Promise<OrgConnector> {
+  const scopedOrgId = orgId || resolveOrgId();
+  const { data } = await apiClient.post<OrgConnector>(
+    `/admin/orgs/${scopedOrgId}/connectors/${connectorId}/pause`
+  );
+  return data;
+}
+
+export async function resumeConnector(
+  connectorId: string,
+  orgId?: string
+): Promise<OrgConnector> {
+  const scopedOrgId = orgId || resolveOrgId();
+  const { data } = await apiClient.post<OrgConnector>(
+    `/admin/orgs/${scopedOrgId}/connectors/${connectorId}/resume`
+  );
+  return data;
+}
+
 export async function fetchEmailDetail(
   connectorId: string,
   uid: string,

@@ -39,6 +39,8 @@ export interface EmailMailroomViewProps {
   connectorName: string;
   variant?: 'page' | 'modal';
   onViewIngestedDocuments?: (connectorId: string) => void;
+  /** When true, ingest CTAs are disabled (connector/mailbox paused). */
+  ingestionPaused?: boolean;
 }
 
 type IngestFeedback = {
@@ -102,12 +104,19 @@ const EmailMailroomView: React.FC<EmailMailroomViewProps> = ({
   connectorName,
   variant = 'page',
   onViewIngestedDocuments,
+  ingestionPaused = false,
 }) => {
   const orgId = useAuthStore((s) => s.context?.orgId);
   const activeGroupId = useAuthStore((s) => s.context?.activeGroupId ?? null);
   const queryClient = useQueryClient();
   const { atCap, capMessage, blocksUsage } = useOrgQuota();
-  const ingestBlocked = blocksUsage || atCap('documentsMonth');
+  const quotaBlocked = blocksUsage || atCap('documentsMonth');
+  const ingestBlocked = quotaBlocked || ingestionPaused;
+  const ingestBlockedTitle = ingestionPaused
+    ? 'Connector is paused. Resume it before ingesting.'
+    : quotaBlocked
+      ? capMessage('documentsMonth')
+      : undefined;
 
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -859,10 +868,10 @@ const EmailMailroomView: React.FC<EmailMailroomViewProps> = ({
                 <button
                   type="button"
                   disabled={ingestMutation.isPending || ingestBlocked || selectedCount === 0}
-                  title={ingestBlocked ? capMessage('documentsMonth') : selectedCount === 0 ? 'Select attachments first' : undefined}
+                  title={ingestBlockedTitle || (selectedCount === 0 ? 'Select attachments first' : undefined)}
                   onClick={() => {
                     if (ingestBlocked) {
-                      setIngestError(capMessage('documentsMonth'));
+                      setIngestError(ingestBlockedTitle || capMessage('documentsMonth'));
                       return;
                     }
                     setIngestError('');
@@ -877,9 +886,10 @@ const EmailMailroomView: React.FC<EmailMailroomViewProps> = ({
                 <button
                   type="button"
                   disabled={ingestMutation.isPending || ingestBlocked || ingestableItemCount === 0}
+                  title={ingestBlockedTitle}
                   onClick={() => {
                     if (ingestBlocked) {
-                      setIngestError(capMessage('documentsMonth'));
+                      setIngestError(ingestBlockedTitle || capMessage('documentsMonth'));
                       return;
                     }
                     setIngestError('');

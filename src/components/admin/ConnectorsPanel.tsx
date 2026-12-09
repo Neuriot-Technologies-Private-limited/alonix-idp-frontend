@@ -3,7 +3,7 @@ import {
   Mail, Plus, Trash2, Webhook, Loader2,
   Clock, FolderOpen, CheckCircle2,
   Server, Eye, ToggleLeft, ToggleRight, ChevronDown, Pencil, Link2,
-  History, Zap,
+  History, Zap, Pause, Play,
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -16,6 +16,8 @@ import {
   fetchSharepointOAuthConfig,
   getSharepointOAuthStartUrl,
   listOrgConnectors,
+  pauseConnector,
+  resumeConnector,
   testOrgConnector,
   updateConnector,
   type OrgConnector,
@@ -80,6 +82,7 @@ export const ConnectorsPanel: React.FC = () => {
   const [newType, setNewType] = useState<ConnectorType>('EMAIL');
   const [emailProvider, setEmailProvider] = useState<EmailProvider>('gmail');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [pausingId, setPausingId] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [sftpAuthType, setSftpAuthType] = useState<'password' | 'privateKey'>('password');
   const [sftpIngestionMode, setSftpIngestionMode] = useState<SftpIngestionMode>('new-only');
@@ -398,6 +401,39 @@ export const ConnectorsPanel: React.FC = () => {
     }
   };
 
+  const togglePauseResume = async (connector: Connector) => {
+    if (connector.status === 'ERROR') {
+      void appAlert({
+        variant: 'warning',
+        title: 'Connector in error',
+        description: 'Fix the connection before pausing or resuming this connector.',
+      });
+      return;
+    }
+    setPausingId(connector._id);
+    try {
+      if (connector.status === 'PAUSED') {
+        await resumeConnector(connector._id, orgId || undefined);
+      } else {
+        await pauseConnector(connector._id, orgId || undefined);
+      }
+      invalidateConnectorState();
+    } catch (err: unknown) {
+      const ax = err as AxiosError<{ error?: string; message?: string }>;
+      void appAlert({
+        variant: 'danger',
+        title: connector.status === 'PAUSED' ? 'Resume failed' : 'Pause failed',
+        description:
+          ax.response?.data?.error ||
+          ax.response?.data?.message ||
+          ax.message ||
+          'Could not update connector status.',
+      });
+    } finally {
+      setPausingId(null);
+    }
+  };
+
   // ── Form submit ───────────────────────────────────────────────────────────
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -578,7 +614,9 @@ export const ConnectorsPanel: React.FC = () => {
                         'text-[10px] uppercase font-black tracking-wider px-2 py-0.5 rounded-full',
                         c.status === 'ACTIVE'
                           ? 'bg-success/10 text-success'
-                          : 'bg-destructive/10 text-destructive'
+                          : c.status === 'PAUSED'
+                            ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                            : 'bg-destructive/10 text-destructive'
                       )}>
                         {c.status}
                       </span>
@@ -635,6 +673,24 @@ export const ConnectorsPanel: React.FC = () => {
                   )}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
+                  {(c.status === 'ACTIVE' || c.status === 'PAUSED') && (
+                    <button
+                      id={`pause-resume-connector-${c._id}`}
+                      type="button"
+                      disabled={pausingId === c._id}
+                      onClick={() => void togglePauseResume(c)}
+                      title={c.status === 'PAUSED' ? 'Resume connector' : 'Pause connector'}
+                      className="opacity-0 group-hover:opacity-100 transition-opacity p-2 rounded-lg hover:bg-primary/10 text-muted-foreground hover:text-primary disabled:opacity-30"
+                    >
+                      {pausingId === c._id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : c.status === 'PAUSED' ? (
+                        <Play className="h-4 w-4" />
+                      ) : (
+                        <Pause className="h-4 w-4" />
+                      )}
+                    </button>
+                  )}
                   {(c.type === 'EMAIL' || c.type === 'SFTP') && (
                     <button
                       id={`test-connector-${c._id}`}
