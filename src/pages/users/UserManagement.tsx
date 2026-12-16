@@ -69,18 +69,25 @@ export const UserManagement: React.FC = () => {
 
   const usersInScope = React.useMemo(() => {
     if (!baseUsers.length) return [];
+    // Company admin directory is org-wide. Navbar workspace must not hide users
+    // who are not yet members of the active group (incl. the company admin).
+    // Use the "All Groups" filter below to narrow by workspace.
+    if (isCompanyAdmin) return baseUsers;
+
     const matchesActiveWorkspace = (u: User) => {
       if (!activeGroupId) return true;
       const gid = String(activeGroupId);
       if (String(u.groupID) === gid) return true;
       if (u.workspaces?.some((w) => String(w.groupId) === gid)) return true;
       if (u.pendingInvites?.some((p) => String(p.groupId) === gid)) return true;
+      // Company admins belong to every workspace even without a membership row.
+      if (u.role === 'COMPANY_ADMIN') return true;
       const gname = String(u.group || '').trim().toLowerCase();
       if (activeGroupNameNorm && gname === activeGroupNameNorm) return true;
       return false;
     };
     return baseUsers.filter(matchesActiveWorkspace);
-  }, [baseUsers, activeGroupId, activeGroupNameNorm]);
+  }, [baseUsers, activeGroupId, activeGroupNameNorm, isCompanyAdmin]);
 
   React.useEffect(() => {
     setCurrentPage(1);
