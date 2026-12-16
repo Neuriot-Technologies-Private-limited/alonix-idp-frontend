@@ -189,7 +189,13 @@ export const ConnectorsPanel: React.FC = () => {
     queryFn: () => fetchGmailOAuthConfig(orgId || undefined),
     enabled: !!orgId,
   });
-  const { data: connectors = [], isLoading } = useQuery<Connector[]>({
+  const {
+    data: connectors = [],
+    isLoading,
+    isError: connectorsLoadError,
+    error: connectorsError,
+    refetch: refetchConnectors,
+  } = useQuery<Connector[]>({
     queryKey: ['connectors', orgId],
     queryFn: () => listOrgConnectors(orgId || undefined),
     enabled: !!orgId,
@@ -536,22 +542,22 @@ export const ConnectorsPanel: React.FC = () => {
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <section className="mb-6 rounded-3xl border border-border/20 dark:border-border/10 bg-surface-lowest dark:bg-surface-highest/5 shadow-xl overflow-hidden relative">
+    <section className="relative mb-6 min-w-0 w-full overflow-hidden rounded-3xl border border-border/20 bg-surface-lowest shadow-xl dark:border-border/10 dark:bg-surface-highest/5">
       <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-info via-violet to-primary" />
 
-      <div className="p-6 sm:p-8">
+      <div className="min-w-0 p-6 sm:p-8">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row shadow-sm sm:items-center justify-between gap-4 mb-8">
-          <div>
-            <h2 className="text-xl font-black text-foreground tracking-tight flex items-center gap-2">
-              <Webhook className="h-5 w-5 text-primary" />
+        <div className="mb-8 flex flex-col gap-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 text-xl font-black tracking-tight text-foreground">
+              <Webhook className="h-5 w-5 shrink-0 text-primary" />
               Ingestion Connectors
             </h2>
-            <p className="text-sm text-muted-foreground mt-1 font-medium">
+            <p className="mt-1 text-sm font-medium text-muted-foreground">
               Configure dynamic pipelines to ingest documents from Email, SharePoint, SFTP, or Webhooks.
             </p>
           </div>
-          <div className="flex flex-col sm:flex-row gap-2 shrink-0">
+          <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
             <button
             id="add-connector-btn"
             type="button"
@@ -567,6 +573,25 @@ export const ConnectorsPanel: React.FC = () => {
         </div>
 
         {/* Connector list */}
+        {connectorsLoadError ? (
+          <div className="mb-4 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <p>
+              {(connectorsError as AxiosError<{ error?: string; message?: string }>)?.response?.data
+                ?.error ||
+                (connectorsError as AxiosError<{ error?: string; message?: string }>)?.response?.data
+                  ?.message ||
+                (connectorsError as Error)?.message ||
+                'Failed to load connectors.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => void refetchConnectors()}
+              className="mt-2 text-xs font-semibold underline underline-offset-2"
+            >
+              Retry
+            </button>
+          </div>
+        ) : null}
         {isLoading ? (
           <div className="flex justify-center p-10">
             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground/50" />
@@ -592,26 +617,26 @@ export const ConnectorsPanel: React.FC = () => {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {connectors.map((c) => (
               <div
                 key={c._id}
-                className="group relative flex items-start gap-4 rounded-2xl border border-border/10 bg-surface-highest/10 p-5 transition-all hover:bg-surface-highest/20 hover:border-primary/20"
+                className="group relative flex min-w-0 w-full items-start gap-3 rounded-2xl border border-border/10 bg-surface-highest/10 p-4 transition-all hover:border-primary/20 hover:bg-surface-highest/20 sm:gap-4 sm:p-5"
               >
-                <div className="rounded-xl bg-background p-2.5 shadow-sm border border-border/10">
+                <div className="shrink-0 rounded-xl border border-border/10 bg-background p-2.5 shadow-sm">
                   {getIcon(c.type)}
                 </div>
-                <div className="flex-1 min-w-0 pt-0.5">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-bold text-foreground truncate">{c.name}</h3>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                <div className="min-w-0 flex-1 overflow-hidden pt-0.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <h3 className="min-w-0 flex-1 truncate font-bold text-foreground">{c.name}</h3>
+                    <div className="flex shrink-0 items-center gap-1.5">
                       {/* Type badge */}
-                      <span className="text-[10px] uppercase font-black tracking-wider px-2 py-0.5 rounded-full bg-surface-highest/30 text-muted-foreground">
+                      <span className="rounded-full bg-surface-highest/30 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-muted-foreground">
                         {c.type}
                       </span>
                       {/* Status badge */}
                       <span className={cn(
-                        'text-[10px] uppercase font-black tracking-wider px-2 py-0.5 rounded-full',
+                        'rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider',
                         c.status === 'ACTIVE'
                           ? 'bg-success/10 text-success'
                           : c.status === 'PAUSED'
@@ -622,7 +647,10 @@ export const ConnectorsPanel: React.FC = () => {
                       </span>
                     </div>
                   </div>
-                  <p className="text-xs text-muted-foreground mt-1 break-all">
+                  <p
+                    className="mt-1 truncate text-xs text-muted-foreground"
+                    title={String(getConnectorSubtitle(c) || '')}
+                  >
                     {getConnectorSubtitle(c)}
                   </p>
 
@@ -672,7 +700,7 @@ export const ConnectorsPanel: React.FC = () => {
                     </div>
                   )}
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex shrink-0 flex-col items-center gap-1 sm:flex-row">
                   {(c.status === 'ACTIVE' || c.status === 'PAUSED') && (
                     <button
                       id={`pause-resume-connector-${c._id}`}
@@ -680,7 +708,7 @@ export const ConnectorsPanel: React.FC = () => {
                       disabled={pausingId === c._id}
                       onClick={() => void togglePauseResume(c)}
                       title={c.status === 'PAUSED' ? 'Resume connector' : 'Pause connector'}
-                      className="opacity-0 group-hover:opacity-100 transition-opacity p-2 rounded-lg hover:bg-primary/10 text-muted-foreground hover:text-primary disabled:opacity-30"
+                      className="rounded-lg p-2 text-muted-foreground opacity-100 transition-opacity hover:bg-primary/10 hover:text-primary disabled:opacity-30 sm:opacity-0 sm:group-hover:opacity-100"
                     >
                       {pausingId === c._id ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -731,7 +759,7 @@ export const ConnectorsPanel: React.FC = () => {
                         }
                       }}
                       title="Test connection"
-                      className="opacity-0 group-hover:opacity-100 transition-opacity p-2 rounded-lg hover:bg-primary/10 text-muted-foreground hover:text-primary disabled:opacity-30"
+                      className="rounded-lg p-2 text-muted-foreground opacity-100 transition-opacity hover:bg-primary/10 hover:text-primary disabled:opacity-30 sm:opacity-0 sm:group-hover:opacity-100"
                     >
                       {testingId === c._id ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -744,7 +772,7 @@ export const ConnectorsPanel: React.FC = () => {
                     id={`edit-connector-${c._id}`}
                     onClick={() => openEditModal(c)}
                     title="Edit connector"
-                    className="opacity-0 group-hover:opacity-100 transition-opacity p-2 rounded-lg hover:bg-primary/10 text-muted-foreground hover:text-primary"
+                    className="rounded-lg p-2 text-muted-foreground opacity-100 transition-opacity hover:bg-primary/10 hover:text-primary sm:opacity-0 sm:group-hover:opacity-100"
                   >
                     <Pencil className="h-4 w-4" />
                   </button>
@@ -752,7 +780,7 @@ export const ConnectorsPanel: React.FC = () => {
                     id={`browse-connector-${c._id}`}
                     onClick={() => navigate(`/documents?connectors=1&connectorId=${encodeURIComponent(c._id)}`)}
                     title="Browse files"
-                    className="opacity-0 group-hover:opacity-100 transition-opacity p-2 rounded-lg hover:bg-primary/10 text-muted-foreground hover:text-primary"
+                    className="rounded-lg p-2 text-muted-foreground opacity-100 transition-opacity hover:bg-primary/10 hover:text-primary sm:opacity-0 sm:group-hover:opacity-100"
                   >
                     <Eye className="h-4 w-4" />
                   </button>
@@ -761,7 +789,7 @@ export const ConnectorsPanel: React.FC = () => {
                     onClick={() => void handleDeleteConnector(c)}
                     disabled={deletingId === c._id}
                     title="Remove connector"
-                    className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity p-2 rounded-lg hover:bg-destructive/10 text-muted-foreground hover:text-destructive disabled:opacity-30"
+                    className="rounded-lg p-2 text-muted-foreground opacity-100 transition-opacity hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 disabled:opacity-30 sm:opacity-0 sm:group-hover:opacity-100"
                   >
                     {deletingId === c._id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
                   </button>

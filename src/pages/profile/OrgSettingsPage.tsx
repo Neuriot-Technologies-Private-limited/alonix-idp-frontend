@@ -19,23 +19,24 @@ const OrgSettingsPage: React.FC = () => {
   const { orgRole, groups } = useRbac();
   const context = useAuthStore((s) => s.context);
   const user = useAuthStore((s) => s.user);
-  const { data: dashboard } = useDashboardState();
+  const { data: dashboard, isLoading: dashboardLoading } = useDashboardState();
   const isCompanyAdmin = orgRole === 'COMPANY_ADMIN';
   const orgId = context?.orgId || user?.orgId || '-';
   const orgName = dashboard?.orgName || '';
   const orgSlug = dashboard?.orgSlug || '';
   const activeWorkspace =
-    groups.find((g) => g.groupId === context?.activeGroupId)?.groupName || 'No active workspace';
+    groups.find((g) => g.groupId === context?.activeGroupId)?.groupName ||
+    t('orgSettings.stats.noActiveWorkspace');
 
   return (
-    <div className="w-full max-w-6xl mx-auto pb-16 animate-in fade-in duration-500">
+    <div className="mx-auto w-full min-w-0 max-w-6xl pb-16 animate-in fade-in duration-500">
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <Link
           to="/dashboard"
           className="inline-flex items-center gap-2 rounded-xl border border-border/20 bg-surface-highest/10 px-3 py-2 text-[11px] font-bold uppercase tracking-widest text-muted-foreground transition hover:border-primary/30 hover:text-foreground"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Back
+          {t('back')}
         </Link>
       </div>
 
@@ -60,7 +61,7 @@ const OrgSettingsPage: React.FC = () => {
 
           {!isCompanyAdmin ? (
             <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-2 text-[12px] font-bold text-destructive">
-              Forbidden
+              {t('orgSettings.forbidden')}
             </div>
           ) : null}
         </div>
@@ -70,24 +71,27 @@ const OrgSettingsPage: React.FC = () => {
         <StatCard
           label={t('orgSettings.stats.organization')}
           value={orgName || '—'}
+          loading={dashboardLoading}
           trend={{ value: String(orgSlug || 'Org'), label: String(orgId || '').substring(0, 8), isPositive: true }}
-          icon={<Building2 className="w-4 h-4" />}
+          icon={<Building2 className="h-4 w-4" />}
         />
         <StatCard
           label={t('orgSettings.stats.members')}
           value={dashboard?.stats.totalUsers ?? '—'}
-          icon={<Users className="w-4 h-4" />}
+          loading={dashboardLoading}
+          icon={<Users className="h-4 w-4" />}
         />
         <StatCard
           label={t('orgSettings.stats.workspaces')}
           value={dashboard?.stats.totalGroups ?? groups.length}
+          loading={dashboardLoading}
           trend={{ value: String(activeWorkspace || ''), label: t('orgSettings.stats.currentLabel'), isPositive: true }}
-          icon={<Database className="w-4 h-4" />}
+          icon={<Database className="h-4 w-4" />}
         />
         <StatCard
           label={t('orgSettings.stats.governanceRole')}
           value={String(orgRole || 'MEMBER').replace(/_/g, ' ')}
-          icon={<ShieldCheck className="w-4 h-4" />}
+          icon={<ShieldCheck className="h-4 w-4" />}
         />
       </section>
 

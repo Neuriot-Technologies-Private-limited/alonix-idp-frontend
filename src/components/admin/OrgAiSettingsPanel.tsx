@@ -5,8 +5,10 @@ import {
   adminService,
   type AiProvider,
   type OrgAiSettings,
+  type UpdateOrgAiSettingsInput,
 } from '../../services/adminService';
 import { useOrgAiSettings } from '../../hooks/queries/admin';
+import { useAuthStore } from '../../stores/authStore';
 import {
   applyCloudLlmEnabled,
   applyHipaaRegulated,
@@ -92,7 +94,8 @@ const PROVIDER_HINTS: Record<AiProvider, { modelPlaceholder: string; help: strin
 
 export const OrgAiSettingsPanel: React.FC = () => {
   const queryClient = useQueryClient();
-  const { data: settings, isLoading } = useOrgAiSettings();
+  const orgId = useAuthStore((s) => s.context?.orgId ?? s.user?.orgId);
+  const { data: settings, isLoading, isError, error, refetch } = useOrgAiSettings();
   const [provider, setProvider] = useState<AiProvider>('OPEN_SOURCE');
   const [providerModels, setProviderModels] = useState<Record<AiProvider, string>>({
     OPENAI: '',
@@ -106,12 +109,11 @@ export const OrgAiSettingsPanel: React.FC = () => {
   const [hipaaRegulated, setHipaaRegulated] = useState(false);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<string>('');
-  // `keyStatus` is evaluated per-provider where needed.
   const effectiveModel = providerModels[provider]?.trim() || 'Not set';
   const effectiveKeyConfigured = keyStatus(settings, provider);
 
   useEffect(() => {
-    if (!settings) return;
+    if (!settings || saving) return;
     const normalized = normalizeOrgAiPolicyState({
       inferenceMode: settings.inferenceMode === 'LOCAL_ONLY' ? 'LOCAL_ONLY' : 'CLOUD_ALLOWED',
       cloudLlmEnabled: settings.cloudLlmEnabled !== false,
@@ -138,10 +140,9 @@ export const OrgAiSettingsPanel: React.FC = () => {
     setCloudLlmEnabled(normalized.cloudLlmEnabled);
     setHipaaRegulated(normalized.hipaaRegulated);
     setProvider(normalized.provider);
-  }, [settings]);
+  }, [settings, saving]);
 
   useEffect(() => {
-    // Prevent accidentally submitting an old key when switching providers.
     setApiKey('');
   }, [provider]);
 
@@ -165,35 +166,98 @@ export const OrgAiSettingsPanel: React.FC = () => {
     cloudLlmEnabled,
   });
 
-  const selectProvider = (next: AiProvider) => {
+  const cacheSavedSettings = (saved: OrgAiSettings) => {
+    if (!orgId) return;
+    queryClient.setQueryData(['org-ai-settings', orgId], saved);
+  };
+
+  const persistOrgAiSettings = async (
+    next: UpdateOrgAiSettingsInput & { includeApiKey?: boolean }
+  ) => {
+    const payload: UpdateOrgAiSettingsInput = {
+      provider: next.provider,
+      inferenceMode: next.inferenceMode,
+      cloudLlmEnabled: next.cloudLlmEnabled,
+      hipaaRegulated: next.hipaaRegulated,
+    };
+
+    if (next.model !== undefined) {
+      payload.model = next.model;
+    }
+
+    if (next.includeApiKey && next.provider && next.provider !== 'OPEN_SOURCE' && apiKey.trim()) {
+      if (next.provider === 'OPENAI') payload.openaiApiKey = apiKey.trim();
+      if (next.provider === 'ANTHROPIC') payload.anthropicApiKey = apiKey.trim();
+      if (next.provider === 'GEMINI') payload.geminiApiKey = apiKey.trim();
+    }
+
+    const saved = await adminService.updateOrgAiSettings(payload);
+    cacheSavedSettings(saved);
+    return saved;
+  };
+
+  /** Policy toggles persist immediately — refresh must not revert them. */
+  const applyAndPersistPolicy = async (next: OrgAiPolicyState) => {
+    const previous = policyState();
+    applyPolicy(next);
+    setSaving(true);
+    setStatus('');
+    try {
+      // Do not send model on policy-only saves — empty/stale local model must not wipe DB.
+      await persistOrgAiSettings({
+        provider: next.provider,
+        inferenceMode: next.inferenceMode,
+        cloudLlmEnabled: next.cloudLlmEnabled,
+        hipaaRegulated: next.hipaaRegulated,
+      });
+      setStatus('Policy saved.');
+    } catch (err) {
+      applyPolicy(previous);
+      const e2 = err as { response?: { data?: { message?: string } } };
+      setStatus(e2.response?.data?.message || 'Failed to save organization AI settings.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const selectAndPersistProvider = async (next: AiProvider) => {
     if (cloudProvidersBlocked && next !== 'OPEN_SOURCE') return;
     if (next === provider) return;
+    const previous = policyState();
     setProvider(next);
+    setSaving(true);
     setStatus('');
-    // All providers (including OPEN_SOURCE) now use the explicit Save button.
+    try {
+      await persistOrgAiSettings({
+        provider: next,
+        inferenceMode,
+        cloudLlmEnabled,
+        hipaaRegulated,
+      });
+      setStatus(`Provider set to ${next}.`);
+    } catch (err) {
+      setProvider(previous.provider);
+      const e2 = err as { response?: { data?: { message?: string } } };
+      setStatus(e2.response?.data?.message || 'Failed to save organization AI settings.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const saveCurrentProvider = async () => {
     setSaving(true);
     setStatus('');
     try {
-      const payload: Record<string, string | boolean> = {
+      await persistOrgAiSettings({
         provider,
-        model: providerModels[provider] || '',
         inferenceMode,
         cloudLlmEnabled,
         hipaaRegulated,
-      };
-
-      if (provider !== 'OPEN_SOURCE' && apiKey.trim()) {
-        if (provider === 'OPENAI') payload.openaiApiKey = apiKey.trim();
-        if (provider === 'ANTHROPIC') payload.anthropicApiKey = apiKey.trim();
-        if (provider === 'GEMINI') payload.geminiApiKey = apiKey.trim();
-      }
-      await adminService.updateOrgAiSettings(payload);
+        model: providerModels[provider] || '',
+        includeApiKey: true,
+      });
       setStatus(`Saved to ${provider}. This model/key is used whenever this provider is active.`);
       setApiKey('');
-      await queryClient.invalidateQueries({ queryKey: ['org-ai-settings'] });
     } catch (err) {
       const e2 = err as { response?: { data?: { message?: string } } };
       setStatus(e2.response?.data?.message || 'Failed to save organization AI settings.');
@@ -202,10 +266,16 @@ export const OrgAiSettingsPanel: React.FC = () => {
     }
   };
 
+  const loadErrorMessage =
+    (error as { response?: { data?: { message?: string } }; message?: string } | null)?.response?.data
+      ?.message ||
+    (error as { message?: string } | null)?.message ||
+    'Failed to load organization AI settings.';
+
   return (
-    <section className="rounded-3xl border border-border/20 bg-surface-lowest p-6 sm:p-8 dark:bg-surface-highest/5 shadow-xl overflow-hidden relative">
-      <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-info via-violet to-primary"></div>
-      <div className="mb-4">
+    <section className="relative min-w-0 w-full overflow-hidden rounded-3xl border border-border/20 bg-surface-lowest p-6 shadow-xl dark:bg-surface-highest/5 sm:p-8">
+      <div className="absolute top-0 left-0 h-1 w-full bg-gradient-to-r from-info via-violet to-primary" />
+      <div className="mb-4 min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[11px] font-black uppercase tracking-[0.2em] text-muted-foreground/50">
             Organization AI Settings
@@ -216,10 +286,12 @@ export const OrgAiSettingsPanel: React.FC = () => {
           </span>
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
-          Configure one organization-level provider policy. Chat requests use this selection and key for all members.
+          Configure one organization-level provider policy. Chat requests use this selection and key for all
+          members.
         </p>
         <p className="mt-1 text-[11px] text-muted-foreground/80">
-          Switching provider applies its saved model and key to all AI actions: ingest, extract, classify, and chat.
+          Switching provider applies its saved model and key to all AI actions: ingest, extract, classify, and
+          chat.
         </p>
         <p className="mt-1 text-[11px] text-muted-foreground/80">
           Last updated: {formatUpdatedAt(settings?.updatedAt)}
@@ -238,11 +310,11 @@ export const OrgAiSettingsPanel: React.FC = () => {
         )}
         {cloudLlmEnabled && inferenceMode === 'CLOUD_ALLOWED' && provider !== 'OPEN_SOURCE' && (
           <p className="mt-3 rounded-lg border border-border/30 bg-surface-highest/10 px-3 py-2 text-xs text-muted-foreground">
-            Cloud LLM enabled: prompts and document excerpts may be sent to the selected provider under their DPA.
-            Review your provider&apos;s data processing agreement before enabling.
+            Cloud LLM enabled: prompts and document excerpts may be sent to the selected provider under their
+            DPA. Review your provider&apos;s data processing agreement before enabling.
           </p>
         )}
-        <p className="mt-1 text-[11px] text-muted-foreground/85">
+        <p className="mt-1 break-words text-[11px] text-muted-foreground/85">
           Effective runtime config: <span className="font-semibold text-foreground">{provider}</span> · model{' '}
           <span className="font-semibold text-foreground">{effectiveModel}</span>
           {' · '}
@@ -260,8 +332,21 @@ export const OrgAiSettingsPanel: React.FC = () => {
         </p>
       </div>
 
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <div className="rounded-xl border border-border/20 bg-surface-low p-4 dark:bg-surface-highest/10">
+      {isError ? (
+        <div className="mb-5 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <p>{loadErrorMessage}</p>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="mt-2 text-xs font-semibold underline underline-offset-2"
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
+
+      <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="min-w-0 rounded-xl border border-border/20 bg-surface-low p-4 dark:bg-surface-highest/10">
           <p className="text-sm font-bold text-foreground">HIPAA regulated (PHI)</p>
           <p className="mt-1 text-xs text-muted-foreground">
             Forces local-only inference until provider BAAs are executed.
@@ -269,14 +354,14 @@ export const OrgAiSettingsPanel: React.FC = () => {
           <div className="mt-3">
             <ToggleSwitch
               checked={hipaaRegulated}
+              disabled={saving || isLoading}
               onChange={(on) => {
-                applyPolicy(applyHipaaRegulated(on, policyState()));
-                setStatus('');
+                void applyAndPersistPolicy(applyHipaaRegulated(on, policyState()));
               }}
             />
           </div>
         </div>
-        <div className="rounded-xl border border-border/20 bg-surface-low p-4 dark:bg-surface-highest/10">
+        <div className="min-w-0 rounded-xl border border-border/20 bg-surface-low p-4 dark:bg-surface-highest/10">
           <p className="text-sm font-bold text-foreground">Local-only inference</p>
           <p className="mt-1 text-xs text-muted-foreground">
             Block all third-party cloud LLMs for this organization.
@@ -284,15 +369,14 @@ export const OrgAiSettingsPanel: React.FC = () => {
           <div className="mt-3">
             <ToggleSwitch
               checked={inferenceMode === 'LOCAL_ONLY'}
-              disabled={hipaaRegulated}
+              disabled={hipaaRegulated || saving || isLoading}
               onChange={(on) => {
-                applyPolicy(applyLocalOnly(on, policyState()));
-                setStatus('');
+                void applyAndPersistPolicy(applyLocalOnly(on, policyState()));
               }}
             />
           </div>
         </div>
-        <div className="rounded-xl border border-border/20 bg-surface-low p-4 dark:bg-surface-highest/10">
+        <div className="min-w-0 rounded-xl border border-border/20 bg-surface-low p-4 dark:bg-surface-highest/10 sm:col-span-2 lg:col-span-1">
           <p className="text-sm font-bold text-foreground">Allow cloud LLM</p>
           <p className="mt-1 text-xs text-muted-foreground">
             When off, only open-source/local endpoints may be used.
@@ -300,20 +384,24 @@ export const OrgAiSettingsPanel: React.FC = () => {
           <div className="mt-3">
             <ToggleSwitch
               checked={cloudLlmEnabled}
-              disabled={hipaaRegulated}
+              disabled={hipaaRegulated || saving || isLoading}
               onChange={(on) => {
-                applyPolicy(applyCloudLlmEnabled(on, policyState()));
-                setStatus('');
+                void applyAndPersistPolicy(applyCloudLlmEnabled(on, policyState()));
               }}
             />
           </div>
         </div>
       </div>
+      {status ? (
+        <p className="mb-4 text-sm text-muted-foreground" role="status">
+          {status}
+        </p>
+      ) : null}
 
       <div className="mb-5 space-y-3">
         <div
           className={[
-            'rounded-xl border bg-surface-low p-4 dark:bg-surface-highest/10 transition-all',
+            'min-w-0 rounded-xl border bg-surface-low p-4 transition-all dark:bg-surface-highest/10',
             provider === 'OPEN_SOURCE' ? 'border-primary/45 bg-primary/[0.06]' : 'border-border/20',
           ].join(' ')}
         >
@@ -324,15 +412,16 @@ export const OrgAiSettingsPanel: React.FC = () => {
                 Default mode. Optionally specify a model name.
               </p>
               <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-                <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-primary" />
                 <span>No API key required</span>
               </div>
             </div>
             <ToggleSwitch
               checked={provider === 'OPEN_SOURCE'}
+              disabled={saving || isLoading}
               onChange={(next) => {
-                if (next) void selectProvider('OPEN_SOURCE');
-                else if (!cloudProvidersBlocked) void selectProvider('OPENAI');
+                if (next) void selectAndPersistProvider('OPEN_SOURCE');
+                else if (!cloudProvidersBlocked) void selectAndPersistProvider('OPENAI');
               }}
             />
           </div>
@@ -343,26 +432,23 @@ export const OrgAiSettingsPanel: React.FC = () => {
                   Model (optional)
                 </span>
                 <input
-                  value={providerModels['OPEN_SOURCE']}
+                  value={providerModels.OPEN_SOURCE}
                   onChange={(e) =>
                     setProviderModels((prev) => ({ ...prev, OPEN_SOURCE: e.target.value }))
                   }
-                  placeholder={PROVIDER_HINTS['OPEN_SOURCE'].modelPlaceholder}
-                  className="rounded-xl border border-border/20 bg-surface-high/10 px-3 py-2 text-sm"
+                  placeholder={PROVIDER_HINTS.OPEN_SOURCE.modelPlaceholder}
+                  className="min-w-0 rounded-xl border border-border/20 bg-surface-high/10 px-3 py-2 text-sm"
                 />
-                <span className="text-[11px] text-muted-foreground">{PROVIDER_HINTS['OPEN_SOURCE'].help}</span>
+                <span className="text-[11px] text-muted-foreground">{PROVIDER_HINTS.OPEN_SOURCE.help}</span>
               </label>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void saveCurrentProvider()}
-                  className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
-                >
-                  {saving ? 'Saving…' : 'Save AI Settings'}
-                </button>
-                {status ? <span className="text-sm text-muted-foreground">{status}</span> : null}
-              </div>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void saveCurrentProvider()}
+                className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+              >
+                {saving ? 'Saving…' : 'Save AI Settings'}
+              </button>
             </div>
           ) : null}
         </div>
@@ -371,7 +457,8 @@ export const OrgAiSettingsPanel: React.FC = () => {
           const active = provider === p;
           const configured = keyStatus(settings, p);
           const modelForProvider = providerModels[p] || '';
-          const title = p === 'OPENAI' ? 'OpenAI API Key' : p === 'ANTHROPIC' ? 'Anthropic API Key' : 'Gemini API Key';
+          const title =
+            p === 'OPENAI' ? 'OpenAI API Key' : p === 'ANTHROPIC' ? 'Anthropic API Key' : 'Gemini API Key';
           const help =
             p === 'OPENAI'
               ? 'You can put in your OpenAI key to use OpenAI models at cost.'
@@ -383,10 +470,8 @@ export const OrgAiSettingsPanel: React.FC = () => {
             <div
               key={p}
               className={[
-                'rounded-xl border bg-surface-low p-4 dark:bg-surface-highest/10 transition-all',
-                active
-                  ? 'border-primary/45 bg-primary/[0.06]'
-                  : 'border-border/20',
+                'min-w-0 rounded-xl border bg-surface-low p-4 transition-all dark:bg-surface-highest/10',
+                active ? 'border-primary/45 bg-primary/[0.06]' : 'border-border/20',
               ].join(' ')}
             >
               <div className="flex items-start justify-between gap-3">
@@ -396,12 +481,12 @@ export const OrgAiSettingsPanel: React.FC = () => {
                   <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
                     {configured ? (
                       <>
-                        <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-primary" />
                         <span>Key saved</span>
                       </>
                     ) : (
                       <>
-                        <KeyRound className="h-3.5 w-3.5 text-muted-foreground/60" />
+                        <KeyRound className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
                         <span>No key</span>
                       </>
                     )}
@@ -409,10 +494,10 @@ export const OrgAiSettingsPanel: React.FC = () => {
                 </div>
                 <ToggleSwitch
                   checked={active}
-                  disabled={cloudProvidersBlocked}
+                  disabled={cloudProvidersBlocked || saving || isLoading}
                   onChange={(next) => {
-                    if (next) void selectProvider(p);
-                    else void selectProvider('OPEN_SOURCE');
+                    if (next) void selectAndPersistProvider(p);
+                    else void selectAndPersistProvider('OPEN_SOURCE');
                   }}
                 />
               </div>
@@ -432,7 +517,7 @@ export const OrgAiSettingsPanel: React.FC = () => {
                         }))
                       }
                       placeholder={PROVIDER_HINTS[p].modelPlaceholder}
-                      className="rounded-xl border border-border/20 bg-surface-high/10 px-3 py-2 text-sm"
+                      className="min-w-0 rounded-xl border border-border/20 bg-surface-high/10 px-3 py-2 text-sm"
                     />
                     <span className="text-[11px] text-muted-foreground">{PROVIDER_HINTS[p].help}</span>
                   </label>
@@ -446,24 +531,23 @@ export const OrgAiSettingsPanel: React.FC = () => {
                       value={apiKey}
                       onChange={(e) => setApiKey(e.target.value)}
                       placeholder={configured ? 'Saved key exists (enter to rotate)' : 'Enter API key'}
-                      className="rounded-xl border border-border/20 bg-surface-high/10 px-3 py-2 text-sm"
+                      className="min-w-0 rounded-xl border border-border/20 bg-surface-high/10 px-3 py-2 text-sm"
                     />
                     <span className="text-[11px] text-muted-foreground">
-                      {configured ? 'A key is already stored for this provider.' : 'No key stored yet for this provider.'}
+                      {configured
+                        ? 'A key is already stored for this provider.'
+                        : 'No key stored yet for this provider.'}
                     </span>
                   </label>
 
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => void saveCurrentProvider()}
-                      className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
-                    >
-                      {saving ? 'Saving…' : 'Save AI Settings'}
-                    </button>
-                    {status ? <span className="text-sm text-muted-foreground">{status}</span> : null}
-                  </div>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void saveCurrentProvider()}
+                    className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+                  >
+                    {saving ? 'Saving…' : 'Save AI Settings'}
+                  </button>
                 </div>
               ) : null}
             </div>
@@ -471,7 +555,7 @@ export const OrgAiSettingsPanel: React.FC = () => {
         })}
       </div>
 
-      {isLoading ? <div className="text-sm text-muted-foreground">Loading AI settings…</div> : null}
+      {isLoading ? <div className="mb-4 text-sm text-muted-foreground">Loading AI settings…</div> : null}
 
       <div className="rounded-xl border border-border/20 bg-surface-lowest px-3 py-3 dark:bg-surface-highest/10">
         <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground/75">
@@ -479,9 +563,10 @@ export const OrgAiSettingsPanel: React.FC = () => {
           Governance Notes
         </p>
         <ul className="mt-2 space-y-1 text-[11px] text-muted-foreground">
+          <li>Policy and provider toggles save immediately.</li>
           <li>API keys are write-only in UI (not returned back after save).</li>
           <li>Leaving API key blank keeps existing key unchanged.</li>
-          <li>Switching provider changes model/key source used by chat runtime.</li>
+          <li>Use Save AI Settings to persist model name and API key changes.</li>
         </ul>
       </div>
     </section>
