@@ -123,6 +123,8 @@ export interface GroupMember {
   avatar?: string;
   membershipState?: 'joined' | 'invited' | 'expired';
   inviteId?: string;
+  /** True when this person is an org COMPANY_ADMIN (always a workspace member). */
+  isCompanyAdmin?: boolean;
 }
 
 export interface GroupActivity {
@@ -592,6 +594,7 @@ export const adminService = {
       roleCode: row.role === 'GROUP_ADMIN' ? 'GROUP_ADMIN' : 'SEARCH_USER',
       maxDocumentSensitivity: (row.maxDocumentSensitivity as string) || 'INTERNAL_USE',
       membershipState: 'joined' as const,
+      isCompanyAdmin: Boolean(row.isCompanyAdmin),
     };
     });
 

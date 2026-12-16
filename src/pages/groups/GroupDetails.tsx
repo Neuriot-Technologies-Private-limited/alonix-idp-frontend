@@ -628,11 +628,13 @@ export const GroupDetails: React.FC = () => {
                               <div>
                                 <span className="block font-black text-sm leading-tight">{member.name}</span>
                                 <span className="text-[8px] font-bold text-muted-foreground/20 uppercase tracking-widest">
-                                  {member.membershipState === 'invited'
-                                    ? 'Invited'
-                                    : member.membershipState === 'expired'
-                                      ? 'Invite Expired'
-                                      : 'Active'}
+                                  {member.isCompanyAdmin
+                                    ? 'Company Admin'
+                                    : member.membershipState === 'invited'
+                                      ? 'Invited'
+                                      : member.membershipState === 'expired'
+                                        ? 'Invite Expired'
+                                        : 'Active'}
                                 </span>
                               </div>
                             </div>
@@ -719,7 +721,8 @@ export const GroupDetails: React.FC = () => {
                                   </button>
                                 ) : null}
                                 {member.email !== authUser?.email &&
-                                member.role === 'Group Admin' ? (
+                                member.role === 'Group Admin' &&
+                                !member.isCompanyAdmin ? (
                                   <button
                                     type="button"
                                     onClick={() => void handleSetSearchMember({ email: member.email, name: member.name })}
@@ -730,7 +733,7 @@ export const GroupDetails: React.FC = () => {
                                     Set Search
                                   </button>
                                 ) : null}
-                                {member.email !== authUser?.email ? (
+                                {member.email !== authUser?.email && !member.isCompanyAdmin ? (
                                   <button
                                     type="button"
                                     onClick={() => void handleRemoveMember({ email: member.email, name: member.name })}
@@ -740,11 +743,18 @@ export const GroupDetails: React.FC = () => {
                                   >
                                     Remove
                                   </button>
-                                ) : (
+                                ) : member.email === authUser?.email ? (
                                   <span className="text-[9px] font-bold text-muted-foreground/35 uppercase tracking-widest" title="You cannot change your own role here">
                                     You
                                   </span>
-                                )}
+                                ) : member.isCompanyAdmin ? (
+                                  <span
+                                    className="text-[9px] font-bold text-muted-foreground/35 uppercase tracking-widest"
+                                    title="Company admins stay as workspace members"
+                                  >
+                                    Org Admin
+                                  </span>
+                                ) : null}
                               </div>
                             )
                             ) : (
