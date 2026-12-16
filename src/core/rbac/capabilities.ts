@@ -39,11 +39,14 @@ export function applyActiveGroupToContext(
   prev: AuthContextPayload,
   groupId: string
 ): AuthContextPayload {
-  const group = prev.groups.find((g) => g.groupId === groupId);
+  const wanted = String(groupId || '').trim();
+  const group = prev.groups.find((g) => String(g.groupId) === wanted);
   const activeGroupRole = group?.role ?? null;
   return {
     ...prev,
-    activeGroupId: groupId,
+    // Keep the requested id even if the row is momentarily missing from groups
+    // (e.g. company admin before membership backfill) so navbar selection sticks.
+    activeGroupId: wanted || null,
     activeGroupRole,
     capabilities: resolveCapabilities(prev.orgRole, activeGroupRole),
   };

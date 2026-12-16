@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { AuthContextPayload, UserDetails } from '../types/auth';
-import { applyActiveGroupToContext } from '../core/rbac/capabilities';
-import { useAuthStore } from '../stores/authStore';
+import { useAuthStore, mergeAuthContext } from '../stores/authStore';
 
 const baseContext: AuthContextPayload = {
   orgId: 'org-1',
@@ -27,6 +26,7 @@ describe('authStore', () => {
       token: null,
       user: null,
       context: null,
+      preferredActiveGroupId: null,
       isInitialized: false,
       isRefreshingSession: false,
     });
@@ -38,6 +38,7 @@ describe('authStore', () => {
     expect(s.token).toBeNull();
     expect(s.user?.email).toBe('a@example.com');
     expect(s.context?.activeGroupId).toBe('g1');
+    expect(s.preferredActiveGroupId).toBe('g1');
     expect(s.isInitialized).toBe(true);
   });
 
@@ -47,8 +48,20 @@ describe('authStore', () => {
     const ctx = useAuthStore.getState().context;
     expect(ctx?.activeGroupId).toBe('g2');
     expect(ctx?.activeGroupRole).toBe('SEARCH_USER');
+    expect(useAuthStore.getState().preferredActiveGroupId).toBe('g2');
     expect(ctx?.capabilities).toContain('USER_DASHBOARD_VIEW');
     expect(ctx?.capabilities).not.toContain('GROUP_MEMBER_MANAGE');
+  });
+
+  it('mergeAuthContext keeps preferred workspace over server default', () => {
+    const incoming: AuthContextPayload = {
+      ...baseContext,
+      activeGroupId: 'g1',
+      activeGroupRole: 'GROUP_ADMIN',
+    };
+    const merged = mergeAuthContext(incoming, null, 'g2');
+    expect(merged.activeGroupId).toBe('g2');
+    expect(merged.activeGroupRole).toBe('SEARCH_USER');
   });
 
   it('updateUser merges preferences with defaults', () => {
@@ -67,6 +80,7 @@ describe('authStore', () => {
     expect(useAuthStore.getState().token).toBeNull();
     expect(useAuthStore.getState().user).toBeNull();
     expect(useAuthStore.getState().context).toBeNull();
+    expect(useAuthStore.getState().preferredActiveGroupId).toBeNull();
   });
 
   it('syncAuthContext replaces stale groups when server returns empty list (F-021)', async () => {
@@ -79,20 +93,8 @@ describe('authStore', () => {
       capabilities: [],
     };
     useAuthStore.setState({
-      context: mergeAuthContextForTest(incoming, useAuthStore.getState().context),
+      context: mergeAuthContext(incoming, useAuthStore.getState().context),
     });
     expect(useAuthStore.getState().context?.groups).toEqual([]);
   });
 });
-
-/** Mirror mergeAuthContext for unit tests (not exported from store). */
-function mergeAuthContextForTest(
-  incoming: AuthContextPayload,
-  current: AuthContextPayload | null
-): AuthContextPayload {
-  const selectedId = current?.activeGroupId;
-  if (selectedId && incoming.groups?.some((g) => g.groupId === selectedId)) {
-    return applyActiveGroupToContext(incoming, selectedId);
-  }
-  return incoming;
-}

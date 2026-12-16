@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { Bell, ChevronDown, LogOut, Building2, UserCircle, Sun, Moon, Menu } from 'lucide-react';
 import { useThemeStore } from '../stores/themeStore';
 import { useAuthStore } from '../stores/authStore';
@@ -7,10 +8,12 @@ import { useUIStore } from '../stores/uiStore';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '../utils/cn';
 import { useBrand } from '../brand/useBrand';
+import { invalidateWorkspaceScopedQueries } from '../utils/invalidateWorkspaceQueries';
 
 const TopNavBar: React.FC = () => {
   const navigate = useNavigate();
   const brand = useBrand();
+  const queryClient = useQueryClient();
   const { user, context, setActiveGroup, syncAuthContext, logout } = useAuthStore();
   const { theme, toggleTheme } = useThemeStore();
   const toggleMobileNav = useUIStore((s) => s.toggleMobileNav);
@@ -56,7 +59,9 @@ const TopNavBar: React.FC = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const activeGroup = context?.groups.find(g => g.groupId === context.activeGroupId);
+  const activeGroup = context?.groups.find(
+    (g) => String(g.groupId) === String(context.activeGroupId || '')
+  );
 
   const dropdownVariants = {
     hidden: { opacity: 0.5, y: 10, scale: 0.95 },
@@ -129,13 +134,20 @@ const TopNavBar: React.FC = () => {
                 className="max-h-[min(10.5rem,32vh)] list-none space-y-0.5 overflow-y-auto overscroll-contain p-1 [scrollbar-color:hsl(var(--muted-foreground)/0.35)_transparent] [scrollbar-width:thin] sm:max-h-[min(12rem,40vh)]"
               >
                 {context?.groups.map((group) => {
-                  const selected = context.activeGroupId === group.groupId;
+                  const selected =
+                    String(context.activeGroupId || '') === String(group.groupId);
                   return (
                     <li key={group.groupId}>
                       <button
                         type="button"
                         onClick={() => {
-                          setActiveGroup(group.groupId);
+                          const nextId = String(group.groupId);
+                          if (String(context.activeGroupId || '') === nextId) {
+                            setIsGroupMenuOpen(false);
+                            return;
+                          }
+                          setActiveGroup(nextId);
+                          invalidateWorkspaceScopedQueries(queryClient);
                           setIsGroupMenuOpen(false);
                         }}
                         className={cn(

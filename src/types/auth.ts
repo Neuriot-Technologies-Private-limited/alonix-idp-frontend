@@ -58,6 +58,11 @@ export interface AuthState {
   token: string | null;
   user: UserDetails | null;
   context: AuthContextPayload | null;
+  /**
+   * Last workspace chosen in TopNav. Survives reload so deploy/refresh does not
+   * silently snap back to the server default (first group).
+   */
+  preferredActiveGroupId: string | null;
   isInitialized: boolean;
   /** True while persisted session is being validated against the server. */
   isRefreshingSession: boolean;
