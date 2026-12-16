@@ -16,6 +16,7 @@ import { StatusBadge, RoleBadge } from './userManagement/UserManagementBadges';
 import { UserRowActions } from './userManagement/UserRowActions';
 import { EditUserModal } from './userManagement/EditUserModal';
 import { pickManagedGroupId } from './userManagement/pickManagedGroupId';
+import { matchesGroupFilter } from './userManagement/matchesGroupFilter';
 import {
   canResendExpiredInvite,
   getExpiredInviteTargets,
@@ -94,14 +95,6 @@ export const UserManagement: React.FC = () => {
     setGroupFilter('All');
   }, [activeGroupId]);
 
-  const groups = React.useMemo(() => {
-    if (!usersInScope.length) return ['All'];
-    const labels = usersInScope
-      .map((u: User) => u.group)
-      .filter((g) => g && g !== '—');
-    return ['All', ...Array.from(new Set(labels))];
-  }, [usersInScope]);
-
   React.useEffect(() => {
     setCurrentPage(1);
   }, [search, groupFilter, statusFilter]);
@@ -117,7 +110,7 @@ export const UserManagement: React.FC = () => {
         u.name.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
         u.role.toLowerCase().includes(q);
-      const matchGroup = groupFilter === 'All' || u.group === groupFilter;
+      const matchGroup = matchesGroupFilter(u, groupFilter);
       const matchStatus = statusFilter === 'All' || u.status === statusFilter;
       return matchSearch && matchGroup && matchStatus;
     });
@@ -139,6 +132,12 @@ export const UserManagement: React.FC = () => {
     const set = new Set(adminGroupIds.map(String));
     return groupHealthList.filter((h) => set.has(String(h.id)));
   }, [isCompanyAdmin, groupHealthList, adminGroupIds]);
+
+  // Group admins only see users of the active workspace, so only offer that one.
+  const filterGroups =
+    isCompanyAdmin || !activeGroupId
+      ? inviteGroups
+      : inviteGroups.filter((g) => String(g.id) === String(activeGroupId));
 
   const invalidateUsers = () =>
     queryClient.invalidateQueries({ queryKey: ['directory-users'] });
@@ -350,16 +349,17 @@ export const UserManagement: React.FC = () => {
           showClear
           inputClassName="focus:ring-primary/20 border-border/35 dark:border-border/50 bg-surface-highest/24 dark:bg-surface-highest/16"
         />
-        <div className="relative shrink-0">
+        <div className="relative w-full shrink-0 md:w-56">
           <Users className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/55 dark:text-muted-foreground/45" />
           <select
             value={groupFilter}
             onChange={(e) => setGroupFilter(e.target.value)}
-            className="appearance-none rounded-xl border border-border/35 dark:border-border/50 bg-surface-highest/24 dark:bg-surface-highest/16 py-3 pl-9 pr-8 text-[11px] font-black uppercase tracking-widest text-muted-foreground/75 transition-all shadow-[inset_0_1px_0_hsl(var(--foreground)/0.05)] focus:outline-none focus:ring-2 focus:ring-primary/20"
+            className="w-full appearance-none truncate rounded-xl border border-border/35 dark:border-border/50 bg-surface-highest/24 dark:bg-surface-highest/16 py-3 pl-9 pr-8 text-[11px] font-black uppercase tracking-widest text-muted-foreground/75 transition-all shadow-[inset_0_1px_0_hsl(var(--foreground)/0.05)] focus:outline-none focus:ring-2 focus:ring-primary/20"
           >
-            {groups.map((g) => (
-              <option key={g} value={g}>
-                {g === 'All' ? t('filters.allGroups') : g}
+            <option value="All">{t('filters.allGroups')}</option>
+            {filterGroups.map((g) => (
+              <option key={g.id} value={String(g.id)}>
+                {g.name}
               </option>
             ))}
           </select>
