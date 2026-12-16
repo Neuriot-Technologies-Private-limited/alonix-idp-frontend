@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { UserPlus, Mail, Users, UserCheck, ChevronDown, X } from 'lucide-react';
+import { UserPlus, Mail, Users, UserCheck, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useUsers, userService, isPendingInviteUser, type User } from '../../services/userService';
 import { useGroupHealth } from '../../hooks/queries/admin';
@@ -22,6 +22,7 @@ import {
   getExpiredInviteTargets,
 } from './userManagement/pendingInviteActions';
 import { MetricStateCard } from '../../components/ui/MetricStateCard';
+import { ThemedSelect } from '../../components/ui/ThemedSelect';
 
 export const UserManagement: React.FC = () => {
   const { t } = useTranslation('users');
@@ -349,22 +350,18 @@ export const UserManagement: React.FC = () => {
           showClear
           inputClassName="focus:ring-primary/20 border-border/35 dark:border-border/50 bg-surface-highest/24 dark:bg-surface-highest/16"
         />
-        <div className="relative w-full shrink-0 md:w-56">
-          <Users className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/55 dark:text-muted-foreground/45" />
-          <select
-            value={groupFilter}
-            onChange={(e) => setGroupFilter(e.target.value)}
-            className="w-full appearance-none truncate rounded-xl border border-border/35 dark:border-border/50 bg-surface-highest/24 dark:bg-surface-highest/16 py-3 pl-9 pr-8 text-[11px] font-black uppercase tracking-widest text-muted-foreground/75 transition-all shadow-[inset_0_1px_0_hsl(var(--foreground)/0.05)] focus:outline-none focus:ring-2 focus:ring-primary/20"
-          >
-            <option value="All">{t('filters.allGroups')}</option>
-            {filterGroups.map((g) => (
-              <option key={g.id} value={String(g.id)}>
-                {g.name}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground/50 dark:text-muted-foreground/40" />
-        </div>
+        <ThemedSelect
+          value={groupFilter}
+          onChange={setGroupFilter}
+          options={[
+            { value: 'All', label: t('filters.allGroups') },
+            ...filterGroups.map((g) => ({ value: String(g.id), label: g.name })),
+          ]}
+          aria-label={t('filters.allGroups')}
+          leftIcon={<Users className="h-4 w-4" />}
+          className="shrink-0 md:w-64"
+          triggerClassName="min-h-[44px]"
+        />
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-xl border border-border/35 dark:border-border/50 bg-surface-highest/30 dark:bg-surface-highest/20 p-1 shadow-[inset_0_1px_0_hsl(var(--foreground)/0.05)] md:max-w-none md:flex-initial md:shrink-0">
           {statuses.map((s) => (
             <button
