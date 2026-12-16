@@ -7,6 +7,14 @@ import {
   type OrgAiSettings,
 } from '../../services/adminService';
 import { useOrgAiSettings } from '../../hooks/queries/admin';
+import {
+  applyCloudLlmEnabled,
+  applyHipaaRegulated,
+  applyLocalOnly,
+  isCloudProviderBlocked,
+  normalizeOrgAiPolicyState,
+  type OrgAiPolicyState,
+} from '../../utils/orgAiPolicyState';
 
 function ToggleSwitch({
   checked,
@@ -104,7 +112,12 @@ export const OrgAiSettingsPanel: React.FC = () => {
 
   useEffect(() => {
     if (!settings) return;
-    setProvider(settings.provider);
+    const normalized = normalizeOrgAiPolicyState({
+      inferenceMode: settings.inferenceMode === 'LOCAL_ONLY' ? 'LOCAL_ONLY' : 'CLOUD_ALLOWED',
+      cloudLlmEnabled: settings.cloudLlmEnabled !== false,
+      hipaaRegulated: Boolean(settings.hipaaRegulated),
+      provider: settings.provider,
+    });
     const fallbackModel = settings.model || '';
     setProviderModels({
       OPENAI:
@@ -121,9 +134,10 @@ export const OrgAiSettingsPanel: React.FC = () => {
         (settings.provider === 'OPEN_SOURCE' ? fallbackModel : ''),
     });
     setApiKey('');
-    setInferenceMode(settings.inferenceMode === 'LOCAL_ONLY' ? 'LOCAL_ONLY' : 'CLOUD_ALLOWED');
-    setCloudLlmEnabled(settings.cloudLlmEnabled !== false);
-    setHipaaRegulated(Boolean(settings.hipaaRegulated));
+    setInferenceMode(normalized.inferenceMode);
+    setCloudLlmEnabled(normalized.cloudLlmEnabled);
+    setHipaaRegulated(normalized.hipaaRegulated);
+    setProvider(normalized.provider);
   }, [settings]);
 
   useEffect(() => {
@@ -131,10 +145,28 @@ export const OrgAiSettingsPanel: React.FC = () => {
     setApiKey('');
   }, [provider]);
 
+  const policyState = (): OrgAiPolicyState => ({
+    inferenceMode,
+    cloudLlmEnabled,
+    hipaaRegulated,
+    provider,
+  });
+
+  const applyPolicy = (next: OrgAiPolicyState) => {
+    setInferenceMode(next.inferenceMode);
+    setCloudLlmEnabled(next.cloudLlmEnabled);
+    setHipaaRegulated(next.hipaaRegulated);
+    setProvider(next.provider);
+  };
+
+  const cloudProvidersBlocked = isCloudProviderBlocked({
+    hipaaRegulated,
+    inferenceMode,
+    cloudLlmEnabled,
+  });
+
   const selectProvider = (next: AiProvider) => {
-    if (hipaaRegulated && next !== 'OPEN_SOURCE') return;
-    if (inferenceMode === 'LOCAL_ONLY' && next !== 'OPEN_SOURCE') return;
-    if (!cloudLlmEnabled && next !== 'OPEN_SOURCE') return;
+    if (cloudProvidersBlocked && next !== 'OPEN_SOURCE') return;
     if (next === provider) return;
     setProvider(next);
     setStatus('');
@@ -238,12 +270,8 @@ export const OrgAiSettingsPanel: React.FC = () => {
             <ToggleSwitch
               checked={hipaaRegulated}
               onChange={(on) => {
-                setHipaaRegulated(on);
-                if (on) {
-                  setInferenceMode('LOCAL_ONLY');
-                  setCloudLlmEnabled(false);
-                  setProvider('OPEN_SOURCE');
-                }
+                applyPolicy(applyHipaaRegulated(on, policyState()));
+                setStatus('');
               }}
             />
           </div>
@@ -257,7 +285,10 @@ export const OrgAiSettingsPanel: React.FC = () => {
             <ToggleSwitch
               checked={inferenceMode === 'LOCAL_ONLY'}
               disabled={hipaaRegulated}
-              onChange={(on) => setInferenceMode(on ? 'LOCAL_ONLY' : 'CLOUD_ALLOWED')}
+              onChange={(on) => {
+                applyPolicy(applyLocalOnly(on, policyState()));
+                setStatus('');
+              }}
             />
           </div>
         </div>
@@ -269,8 +300,11 @@ export const OrgAiSettingsPanel: React.FC = () => {
           <div className="mt-3">
             <ToggleSwitch
               checked={cloudLlmEnabled}
-              disabled={inferenceMode === 'LOCAL_ONLY' || hipaaRegulated}
-              onChange={setCloudLlmEnabled}
+              disabled={hipaaRegulated}
+              onChange={(on) => {
+                applyPolicy(applyCloudLlmEnabled(on, policyState()));
+                setStatus('');
+              }}
             />
           </div>
         </div>
@@ -298,7 +332,7 @@ export const OrgAiSettingsPanel: React.FC = () => {
               checked={provider === 'OPEN_SOURCE'}
               onChange={(next) => {
                 if (next) void selectProvider('OPEN_SOURCE');
-                else void selectProvider('OPENAI');
+                else if (!cloudProvidersBlocked) void selectProvider('OPENAI');
               }}
             />
           </div>
@@ -375,6 +409,7 @@ export const OrgAiSettingsPanel: React.FC = () => {
                 </div>
                 <ToggleSwitch
                   checked={active}
+                  disabled={cloudProvidersBlocked}
                   onChange={(next) => {
                     if (next) void selectProvider(p);
                     else void selectProvider('OPEN_SOURCE');
